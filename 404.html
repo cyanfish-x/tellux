@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Redirecting to Tellux...</title>
+  <link rel="canonical" href="https://tellux.cyanfish.site/">
+  <meta http-equiv="refresh" content="2; url=https://tellux.cyanfish.site/">
+  <script>
+    (function () {
+      var prefix = '/tellux';
+      var path = window.location.pathname || '/';
+      if (path === prefix || path === prefix + '/') {
+        path = '/';
+      } else if (path.indexOf(prefix + '/') === 0) {
+        path = path.slice(prefix.length);
+      }
+      var target = 'https://tellux.cyanfish.site' + path + window.location.search + window.location.hash;
+      window.location.replace(target);
+    })();
+  </script>
+</head>
+<body>
+  <p>正在跳转至 <a href="https://tellux.cyanfish.site/">https://tellux.cyanfish.site/</a> ...</p>
+</body>
+</html>
