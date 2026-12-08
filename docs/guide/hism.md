@@ -170,7 +170,7 @@ viewer.hism.rtcUniforms          // RTC uniform 桥（自定义材质时传入�
 
 ## 与自定义 InstancedMesh 的关系
 
-若你已在用 `viewer.applyRTCInstancing()` 手动管理 `InstancedMesh`，可以继续这样做。HISM 适合需要**多原型、多 LOD、簇剔除、统一拾取与统计**的场景；简单单层实例化不必强行迁移。
+若你已在用 `tellux.applyRTCInstancing()` 手动管理 `InstancedMesh`，可以继续这样做。HISM 适合需要**多原型、多 LOD、簇剔除、统一拾取与统计**的场景；简单单层实例化不必强行迁移。
 
 Tellux 内部 RTC 实例化已复用 HISM 的 `createRTCPositionPipeline()`，两套路径共享同一套 RTC shader stage。
 
