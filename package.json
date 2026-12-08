@@ -25,7 +25,7 @@
     }
   },
   "scripts": {
-    "build": "vite build && node actions/copy-assets.js && tsc -p tsconfig.types.json && pnpm vitest run src/test/distApiSurface.test.ts",
+    "build": "vite build && node scripts/copy-assets.js && tsc -p tsconfig.types.json && pnpm vitest run src/test/distApiSurface.test.ts",
     "build:examples": "vitepress build docs && vite build --config examples/vite.config.ts",
     "docs:build": "vitepress build docs",
     "docs:dev": "vitepress dev docs --host 0.0.0.0 --port 5174",
@@ -40,14 +40,8 @@
     "clean": "rimraf dist",
     "dev": "node scripts/dev.mjs",
     "generate:msdf": "node scripts/generate-msdf-atlas.js",
-    "deploy": "npm run build:examples && node actions/deploy.js",
     "prepublishOnly": "pnpm type-check && pnpm build",
-    "changelog": "node actions/generate-changelog.js --dry-run",
     "release:check": "pnpm type-check && pnpm build && pnpm pack --dry-run",
-    "release": "node actions/release.js patch",
-    "release:patch": "node actions/release.js patch",
-    "release:minor": "node actions/release.js minor",
-    "release:major": "node actions/release.js major",
     "prepare": "husky"
   },
   "peerDependencies": {
@@ -85,7 +79,6 @@
     "@types/node": "^18.18.12",
     "@types/three": "^0.184.1",
     "concurrently": "^9.2.1",
-    "dotenv": "^17.4.2",
     "husky": "^9.1.7",
     "leva-vanilla": "link:../leva-vanilla",
     "monaco-editor": "^0.52.2",
@@ -95,15 +88,13 @@
     "postprocessing": "6.39.1",
     "protomaps-leaflet": "^5.1.0",
     "rimraf": "^6.0.1",
-    "tencentcloud-sdk-nodejs-cdn": "^4.1.200",
     "three": "^0.184.0",
     "three-stylized": "link:../three-stylized",
     "typescript": "~5.2.2",
     "vite": "^5.4.19",
     "vitepress": "^1.6.4",
     "vitest": "^2.1.9",
-    "workerpool": "^10.0.3",
-    "wrangler": "^4.131.0"
+    "workerpool": "^10.0.3"
   },
   "dependencies": {
     "@mapbox/tiny-sdf": "^2.2.0",
