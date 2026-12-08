@@ -7,14 +7,15 @@
  *   node actions/generate-changelog.js --version 0.1.8    写入版本段到 CHANGELOG.md
  *
  * 写入逻辑（--version）：
- *   - 全手写：[Unreleased] 已含标准分类标题（### Added/Changed/...），仅改名迁移，不追加自动内容
+ *   - 全手写：[Unreleased] 已含标准分类标题（### 新功能/Bug 修复/...），仅改名迁移，不追加自动内容
  *   - 混合（推荐）：[Unreleased] 已有摘要/亮点但无标准分类标题，保留摘要并追加自动分类清单
  *   - 自动：[Unreleased] 为空，从上一个 tag 到 HEAD 的 commit 按 Conventional Commits 生成版本段
  * 摘要写法：在 ## [Unreleased] 下写一段散文或几条 - 亮点 bullet（不要用 ### 标题），
- *   发版时摘要成为版本段开头，下方自动追加 ### Added/Changed/Fixed。
+ *   发版时摘要成为版本段开头，下方自动追加分类清单。
  *
- * 自动归类规则：feat→Added、fix→Fixed、refactor/perf→Changed、revert→Removed；
- *   含 `!:` 标注 ⚠️ BREAKING；docs/style/test/chore/build/ci 及不规范 commit 跳过（打印提示）；
+ * 自动归类规则：feat→新功能、fix→Bug 修复、refactor→代码重构、perf→性能优化、docs→文档、
+ *   revert→已回退；含 `!:` 标注 ⚠️ BREAKING；
+ *   style/test/chore/build/ci 及不规范 commit 跳过（打印提示）；
  *   相同类别+消息的条目自动去重。
  */
 import { execFileSync } from 'node:child_process'
@@ -26,14 +27,15 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const changelogPath = resolve(projectRoot, 'CHANGELOG.md')
 
 const TYPE_TO_CATEGORY = {
-  feat: 'Added',
-  fix: 'Fixed',
-  refactor: 'Changed',
-  perf: 'Changed',
-  revert: 'Removed',
+  feat: '新功能',
+  fix: 'Bug 修复',
+  refactor: '代码重构',
+  perf: '性能优化',
+  docs: '文档',
+  revert: '已回退',
 }
-const SKIP_TYPES = ['docs', 'style', 'test', 'chore', 'build', 'ci']
-const CATEGORY_ORDER = ['Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security']
+const SKIP_TYPES = ['style', 'test', 'chore', 'build', 'ci']
+const CATEGORY_ORDER = ['新功能', 'Bug 修复', '性能优化', '代码重构', '文档', '已回退']
 
 function git(args) {
   return execFileSync('git', args, { cwd: projectRoot, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim()
@@ -116,7 +118,7 @@ function unreleasedHasContent(lines, idx) {
   return false
 }
 
-const CATEGORY_HEADERS = ['### Added', '### Changed', '### Deprecated', '### Removed', '### Fixed', '### Security']
+const CATEGORY_HEADERS = CATEGORY_ORDER.map((c) => `### ${c}`)
 
 // [Unreleased] 段是否已含标准分类标题（用于区分「全手写」与「混合摘要」）
 function unreleasedHasStandardCategories(lines, idx) {
