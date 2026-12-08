@@ -40,14 +40,7 @@
     "clean": "rimraf dist",
     "dev": "node scripts/dev.mjs",
     "generate:msdf": "node scripts/generate-msdf-atlas.js",
-    "deploy": "npm run build:examples && node actions/deploy.js",
     "prepublishOnly": "pnpm type-check && pnpm build",
-    "changelog": "node actions/generate-changelog.js --dry-run",
-    "release:check": "pnpm type-check && pnpm build && pnpm pack --dry-run",
-    "release": "node actions/release.js patch",
-    "release:patch": "node actions/release.js patch",
-    "release:minor": "node actions/release.js minor",
-    "release:major": "node actions/release.js major",
     "prepare": "husky"
   },
   "peerDependencies": {
