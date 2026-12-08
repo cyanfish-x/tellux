@@ -1,0 +1,284 @@
+<!doctype html>
+
+<html lang="zh-CN">
+
+  <head>
+
+    <meta charset="UTF-8" />
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>Tellux 川西一镜到底 · Chuanxi Cinematic Flight</title>
+
+    <link rel="stylesheet" href="./styles.css" />
+
+    <!--
+      电影运镜覆盖层：开场遮罩、遮幅黑边、场景标题卡、接力白幕、进度条。
+      Cinematic overlay layers: intro veil, letterbox bars, scene title cards,
+      relay white flash and the progress bar.
+    -->
+
+    <style>
+
+      #cine-overlay {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        font-family: system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
+        z-index: 10;
+      }
+
+      #cine-overlay.hidden {
+        display: none;
+      }
+
+      /* 开场遮罩（黑）：等待用户点击播放，运镜期间不出现 */
+      #cine-veil {
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(ellipse at 50% 42%, #16233a 0%, #050810 72%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        pointer-events: auto;
+        opacity: 1;
+        transition: opacity 1.4s ease;
+      }
+
+      #cine-veil.gone {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      #cine-veil-title {
+        color: #dfe9f8;
+        font-size: clamp(30px, 5.4vw, 58px);
+        letter-spacing: 0.35em;
+        text-indent: 0.35em;
+        font-weight: 300;
+      }
+
+      #cine-veil-sub {
+        color: #8fa5c4;
+        font-size: clamp(12px, 1.6vw, 16px);
+        letter-spacing: 0.28em;
+        text-indent: 0.28em;
+      }
+
+      #cine-status {
+        color: #6d81a3;
+        font-size: 13px;
+        min-height: 18px;
+        letter-spacing: 0.08em;
+      }
+
+      #cine-play {
+        pointer-events: auto;
+        margin-top: 8px;
+        padding: 12px 46px;
+        font-size: 16px;
+        letter-spacing: 0.3em;
+        text-indent: 0.3em;
+        color: #dfe9f8;
+        background: transparent;
+        border: 1px solid #5c78a4;
+        border-radius: 999px;
+        cursor: pointer;
+        transition: background 0.3s ease, border-color 0.3s ease;
+      }
+
+      #cine-play:hover {
+        background: rgba(120, 156, 214, 0.16);
+        border-color: #9fc0ee;
+      }
+
+      /* 遮幅黑边：播放时从上下滑入 */
+      .cine-bar {
+        position: absolute;
+        left: 0;
+        right: 0;
+        height: 0;
+        background: #000;
+        transition: height 1.6s cubic-bezier(0.4, 0, 0.2, 1);
+      }
+
+      #cine-bar-top { top: 0; }
+      #cine-bar-bottom { bottom: 0; }
+
+      .cine-overlay-on .cine-bar {
+        height: 7vh;
+      }
+
+      /* 接力白幕：穿云瞬间的全屏白，opacity 由导演逐帧驱动 */
+      #cine-flash {
+        position: absolute;
+        inset: 0;
+        background: #eef3f8;
+        opacity: 0;
+      }
+
+      /* 场景标题卡：左下角，双语两行 */
+      #cine-title {
+        position: absolute;
+        left: 7vw;
+        bottom: calc(7vh + 3.2vh);
+        opacity: 0;
+        transform: translateY(10px);
+        transition: opacity 1.1s ease, transform 1.1s ease;
+      }
+
+      #cine-title.show {
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      #cine-title-zh {
+        color: #f2f6fb;
+        font-size: clamp(20px, 3vw, 34px);
+        font-weight: 300;
+        letter-spacing: 0.22em;
+        text-shadow: 0 1px 14px rgba(0, 0, 0, 0.55);
+      }
+
+      #cine-title-en {
+        margin-top: 6px;
+        color: #b9c8dd;
+        font-size: clamp(11px, 1.3vw, 14px);
+        letter-spacing: 0.24em;
+        text-shadow: 0 1px 8px rgba(0, 0, 0, 0.55);
+      }
+
+      /* 底部进度细条 */
+      #cine-progress {
+        position: absolute;
+        left: 7vw;
+        right: 7vw;
+        bottom: calc(7vh + 14px);
+        height: 2px;
+        background: rgba(255, 255, 255, 0.16);
+        border-radius: 2px;
+        overflow: hidden;
+      }
+
+      #cine-progress-fill {
+        height: 100%;
+        width: 0%;
+        background: rgba(226, 236, 250, 0.85);
+        border-radius: 2px;
+      }
+
+      /* 右下角操作按钮（暂停 / 跳过 / 退出） */
+      #cine-hud {
+        position: absolute;
+        right: 18px;
+        bottom: calc(7vh + 10px);
+        display: flex;
+        gap: 8px;
+      }
+
+      #cine-hud button {
+        pointer-events: auto;
+        padding: 6px 14px;
+        font-size: 12px;
+        letter-spacing: 0.14em;
+        color: #cfdcec;
+        background: rgba(10, 18, 32, 0.44);
+        border: 1px solid rgba(150, 175, 210, 0.4);
+        border-radius: 999px;
+        cursor: pointer;
+        transition: background 0.25s ease;
+      }
+
+      #cine-hud button:hover {
+        background: rgba(60, 90, 140, 0.55);
+      }
+
+      /* 结束卡 */
+      #cine-end {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        background: rgba(3, 6, 12, 0.42);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 1.8s ease;
+      }
+
+      #cine-end.show {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      #cine-end-title {
+        color: #eef3fa;
+        font-size: clamp(22px, 3.4vw, 38px);
+        letter-spacing: 0.3em;
+        text-indent: 0.3em;
+        font-weight: 300;
+      }
+
+      #cine-replay {
+        padding: 10px 38px;
+        font-size: 14px;
+        letter-spacing: 0.26em;
+        text-indent: 0.26em;
+        color: #dfe9f8;
+        background: transparent;
+        border: 1px solid #5c78a4;
+        border-radius: 999px;
+        cursor: pointer;
+      }
+
+      #cine-replay:hover {
+        background: rgba(120, 156, 214, 0.16);
+      }
+
+    </style>
+
+  </head>
+
+  <body>
+
+    <main class="viewer-shell">
+
+      <div id="viewer"></div>
+
+    </main>
+
+    <div id="cine-overlay">
+      <div id="cine-bar-top" class="cine-bar"></div>
+      <div id="cine-bar-bottom" class="cine-bar"></div>
+      <div id="cine-flash"></div>
+      <div id="cine-title">
+        <div id="cine-title-zh"></div>
+        <div id="cine-title-en"></div>
+      </div>
+      <div id="cine-progress"><div id="cine-progress-fill"></div></div>
+      <div id="cine-hud">
+        <button id="cine-pause"></button>
+        <button id="cine-skip"></button>
+        <button id="cine-exit"></button>
+      </div>
+      <div id="cine-end">
+        <div id="cine-end-title"></div>
+        <button id="cine-replay"></button>
+      </div>
+      <div id="cine-veil">
+        <div id="cine-veil-title"></div>
+        <div id="cine-veil-sub"></div>
+        <div id="cine-status"></div>
+        <button id="cine-play"></button>
+      </div>
+    </div>
+
+    <script type="module" src="./cinematic-chuanxi.ts"></script>
+
+  </body>
+
+</html>

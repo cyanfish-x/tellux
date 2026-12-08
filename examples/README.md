@@ -55,6 +55,7 @@ pnpm examples
 - `http://127.0.0.1:5173/`
 - `http://127.0.0.1:5173/basic.html`
 - `http://127.0.0.1:5173/fly-to.html`
+- `http://127.0.0.1:5173/cinematic-chuanxi.html`
 - `http://127.0.0.1:5173/data-sources.html`
 - `http://127.0.0.1:5173/3d-tiles.html`
 - `http://127.0.0.1:5173/3d-tiles-picking.html`
@@ -63,6 +64,24 @@ pnpm examples
 - `http://127.0.0.1:5173/terrain.html`
 - `http://127.0.0.1:5173/atmosphere.html`
 - `http://127.0.0.1:5173/threejs-interop.html`
+
+## 川西一镜到底电影运镜示例
+
+`cinematic-chuanxi.html` 是一个技术可行性验证 demo：把开源项目
+[Portals](https://portals-endless-worlds.netlify.app/) 逆向学到的电影运镜数学移植到 tellux 公开 API
+上，一镜到底（约 2 分钟）连贯飞过 **折多山云海 → 贡嘎 → 四姑娘山 → 稻城亚丁**。
+
+运镜系统与 Portals 的对应关系（都在 `cinematic-chuanxi.ts` 单文件里，全部常量集中在文件顶部可调）：
+
+- **路径层**：锚点经测地线密集重采样后建 ECEF CatmullRom（centripetal，弧长均匀采样），端点沿切线外插；
+- **速度层**：pace LUT（归一化速度包络，编排"开头慢、POI 前减速"不改变总时长）+ 指数平滑与到场门控缓入；
+- **姿态层**：look-ahead（看路径前方点）、POI 注视（bell 窗 + 弧形旋转）、bank 过弯内倾、三频正弦手持 sway；
+- **平滑层**：目标四元数指数追踪 + 150°/s 角速度硬顶；
+- **接力**：A→B 共享锚点无缝交接；B→C、C→D 俯冲入云，白幕内 `setView` 重锚定（Portals 穿门的地理版）。
+
+交互：Space 暂停、→ 跳下一站、Esc 退出（交还相机控制权）。播放前会批量预采样航线地形高程
+（`viewer.sampleHeightMostDetailed`）并做一次场景预热扫掠。本地默认数据源（ArcGIS 影像 + Cesium Ion 地形）
+需要右上角齿轮填入 Ion token 才有地形；影像无需 token。
 
 ## 3D Tiles 示例
 

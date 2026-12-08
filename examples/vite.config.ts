@@ -166,6 +166,7 @@ const htmlInputs = {
   basic: resolve(__dirname, "basic.html"),
   earthAtNight: resolve(__dirname, "earth-at-night.html"),
   flyTo: resolve(__dirname, "fly-to.html"),
+  cinematicChuanxi: resolve(__dirname, "cinematic-chuanxi.html"),
   dataSources: resolve(__dirname, "data-sources.html"),
   tiles3d: resolve(__dirname, "3d-tiles.html"),
   tiles3dPicking: resolve(__dirname, "3d-tiles-picking.html"),

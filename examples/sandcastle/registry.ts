@@ -45,6 +45,7 @@ const categoryById: Record<string, string> = {
   entities: "Drawing",
   symbol: "Drawing",
   "fly-to": "Camera",
+  "cinematic-chuanxi": "Camera",
   "3d-tiles-picking": "Tiles",
   "gaussian-splat-3d-tiles": "Tiles",
   "google-photorealistic-3d-tiles": "Tiles",
