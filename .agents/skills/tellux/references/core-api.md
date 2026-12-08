@@ -4,6 +4,12 @@
 
 ## 初始化 Viewer
 
+> **版本边界：** 0.2 的影像图层配置项是 `ViewerOptions.layers` / `viewer.layers`，0.3 已改名为
+> `overlays`（0.2 写法在 0.3 会被静默忽略，表现为"配置了图层但不生效"）。维护旧代码或诊断
+> "图层配置不生效"时，先确认 `npm ls tellux` 的版本；完整改名对照见仓库
+> `docs/guide/migration-0.3.md`。注意 `viewer.pick(pos, { layers: [...] })` 里的
+> `layers` 是拾取层语义，与影像图层无关。
+
 ```ts
 import tellux from 'tellux'
 
