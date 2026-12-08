@@ -2,6 +2,12 @@
 
 Tellux 可以在裸球、Cesium quantized-mesh terrain 或天地图 swdx `elv_c` 地形上叠加影像图层。地形负责几何表面，影像图层负责纹理或矢量内容。
 
+::: tip 从 0.2 升级
+0.2 的影像图层配置项 `ViewerOptions.layers` / `viewer.layers` 在 0.3 已改名
+`ViewerOptions.overlays` / `viewer.overlays`，旧写法不会报运行时错误而是被静默忽略。
+本文与全部示例均使用 0.3 写法；完整改名对照见 [从 0.2 迁移到 0.3](./migration-0.3.md)。
+:::
+
 ## 天地图 swdx 地形
 
 ```ts

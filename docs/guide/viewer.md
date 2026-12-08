@@ -23,6 +23,12 @@ viewer.entities
 
 这些属性暴露的是面向应用侧的控制入口。业务代码优先通过这些入口操作，不建议直接穿透内部模块状态。
 
+::: tip 从 0.2 升级
+`viewer.layers` 在 0.3 已改名 `viewer.overlays`（影像图层），`ViewerOptions.layers` 同步改为
+`ViewerOptions.overlays`，旧写法会被静默忽略。完整对照见 [从 0.2 迁移到 0.3](./migration-0.3.md)。
+注意 `viewer.pick(pos, { layers: [...] })` 的 `layers` 是拾取层语义，与影像图层无关。
+:::
+
 ## 场景时钟
 
 `viewer.clock` 是统一的场景模拟时间源。初始化和运行时使用同一字段路径；配置边界支持 `Date`、日期字符串和毫秒时间戳，运行时赋值只接受有效 `Date`：
