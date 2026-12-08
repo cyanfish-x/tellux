@@ -13,9 +13,10 @@
  * 摘要写法：在 ## [Unreleased] 下写一段散文或几条 - 亮点 bullet（不要用 ### 标题），
  *   发版时摘要成为版本段开头，下方自动追加分类清单。
  *
- * 自动归类规则：feat→新功能、fix→Bug 修复、refactor→代码重构、perf→性能优化、docs→文档、
- *   revert→已回退；含 `!:` 标注 ⚠️ BREAKING；
- *   style/test/chore/build/ci 及不规范 commit 跳过（打印提示）；
+ * 自动归类规则：feat→新功能、fix→Bug 修复、refactor→代码重构、perf→性能优化、docs→文档；
+ *   含 `!:` 标注 ⚠️ BREAKING；
+ *   style/test/chore/build/ci/revert 及不规范 commit 跳过（打印提示；回退类变更罕见，
+ *   真发生时直接调整发版摘要，不设常设板块）；
  *   相同类别+消息的条目自动去重。
  */
 import { execFileSync } from 'node:child_process'
@@ -32,10 +33,9 @@ const TYPE_TO_CATEGORY = {
   refactor: '代码重构',
   perf: '性能优化',
   docs: '文档',
-  revert: '已回退',
 }
-const SKIP_TYPES = ['style', 'test', 'chore', 'build', 'ci']
-const CATEGORY_ORDER = ['新功能', 'Bug 修复', '性能优化', '代码重构', '文档', '已回退']
+const SKIP_TYPES = ['style', 'test', 'chore', 'build', 'ci', 'revert']
+const CATEGORY_ORDER = ['新功能', 'Bug 修复', '性能优化', '代码重构', '文档']
 
 function git(args) {
   return execFileSync('git', args, { cwd: projectRoot, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim()

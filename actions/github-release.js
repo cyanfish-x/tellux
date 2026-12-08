@@ -9,7 +9,7 @@
  *   - 已安装并登录 gh CLI（gh auth status 正常）
  *   - tag v<version> 已推送到 origin（脚本会校验，未推送会提示 git push origin v<version>）
  *
- * notes 来源：CHANGELOG.md 中 `## [<version>] - <date>` 段的正文（### 新功能/Bug 修复/代码重构/文档...）。
+ * notes 来源：CHANGELOG.md 中 `## [<version>] - <date>` 段的正文（### 新功能/Bug 修复/性能优化/代码重构/文档...）。
  * 若该版本已有 Release，则更新其 notes（便于补建时反复重跑）。
  */
 import { execFileSync } from 'node:child_process'

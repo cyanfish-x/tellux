@@ -37,7 +37,7 @@ patch / minor / major。可从 commit 推断建议（有 `feat:` → minor；只
 
 ### 2. 撰写发版摘要（hybrid 模式核心）
 
-`generate-changelog.js` 会从 commit 自动生成中文分类清单（### 新功能 / Bug 修复 / 性能优化 / 代码重构 / 文档 / 已回退），但缺重点。发版前先在 CHANGELOG.md 的 `## [Unreleased]` 下写一段摘要，发版时它会成为版本段开头，GitHub Release 点进去先看到摘要。
+`generate-changelog.js` 会从 commit 自动生成中文分类清单（### 新功能 / Bug 修复 / 性能优化 / 代码重构 / 文档），但缺重点。发版前先在 CHANGELOG.md 的 `## [Unreleased]` 下写一段摘要，发版时它会成为版本段开头，GitHub Release 点进去先看到摘要。
 
 起草：
 
