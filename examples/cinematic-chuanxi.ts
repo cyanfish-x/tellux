@@ -724,16 +724,23 @@ class CinematicDirector {
     this.overlay.classList.add("cine-overlay-on")
     this.viewer.controls.enabled = false // 硬开关：update() 直接 return，回弹/交互全部失效
 
-    await this.buildAllSplines()
+    try {
+      await this.buildAllSplines()
+      if ((this.phase as Phase) !== "warming") return
 
-    // 预热扫掠：依次闪现各场景入口视角，踢动瓦片加载
-    this.statusEl.textContent = t({ zh: "预热场景…", en: "Warming up scenes…" })
-    for (const scene of SCENES) {
-      const a = scene.anchors[0]
-      this.viewer.camera.setView({ destination: { longitude: a.lon, latitude: a.lat, height: a.height + 4000 } })
-      await sleep(1100)
+      // 预热扫掠：依次闪现各场景入口视角，踢动瓦片加载
+      this.statusEl.textContent = t({ zh: "预热场景…", en: "Warming up scenes…" })
+      for (const scene of SCENES) {
+        const a = scene.anchors[0]
+        this.viewer.camera.setView({ destination: { longitude: a.lon, latitude: a.lat, height: a.height + 4000 } })
+        await sleep(1100)
+        if ((this.phase as Phase) !== "warming") return
+      }
+      this.statusEl.textContent = ""
+    } catch (error) {
+      this.exit()
+      throw error
     }
-    this.statusEl.textContent = ""
 
     // 回到场景 A 起点，接管相机（初始姿态贴近 look-ahead 的目标姿态，避免开场猛摆）
     const a0 = SCENE_A.anchors[0]
@@ -833,7 +840,7 @@ class CinematicDirector {
         this.enterItem(this.itemIndex + 1, { carrySpeed: true, carryArrived: true })
       } else if (this.veil >= 0.97) {
         // 接力俯冲到底且白幕全白：瞬移进下一场景
-        this.arriveByRelay(next)
+        this.arriveByRelay(this.itemIndex + 1)
       }
       // 白幕未全白：停在段末等白，但 advance 照常跑（白幕逐帧升起靠它）
     }
@@ -917,11 +924,12 @@ class CinematicDirector {
   }
 
   /** 接力到达：白幕内瞬移到目标场景首锚点，太阳/云量瞬切，白幕缓退露出爬升出云。 */
-  private arriveByRelay(next: SequenceItem): void {
+  private arriveByRelay(nextSeqIndex: number): void {
+    const next = SEQUENCE[nextSeqIndex]
     const sceneIndex = next.kind === "scene" ? next.index : next.toScene
     const scene = SCENES[sceneIndex]
     this.placeAtSceneStart(scene)
-    this.enterItem(sceneIndex, { snapSun: true, snapClouds: true })
+    this.enterItem(nextSeqIndex, { snapSun: true, snapClouds: true })
     this.veilTarget = 0
   }
 
@@ -946,6 +954,8 @@ class CinematicDirector {
     this.endCard.classList.remove("show")
     this.phase = "playing"
     this.paused = false
+    this.elapsed = 0
+    this.fov = SCENE_A.fov
     this.pauseBtn.textContent = t({ zh: "暂停", en: "Pause" })
     this.enterItem(0, { snapSun: true, snapClouds: true })
     this.placeAtSceneStart(SCENE_A)
@@ -964,17 +974,20 @@ class CinematicDirector {
   /** 白幕内跳到下一个场景（接力直接略过）。 */
   private skip(): void {
     if (this.phase !== "playing" || this.paused) return
-    let target = -1
+    let seqIndex = -1
+    let sceneIndex = -1
     for (let i = this.itemIndex + 1; i < SEQUENCE.length; i++) {
-      if (SEQUENCE[i].kind === "scene") {
-        target = (SEQUENCE[i] as { kind: "scene"; index: number }).index
+      const item = SEQUENCE[i]
+      if (item.kind === "scene") {
+        seqIndex = i
+        sceneIndex = item.index
         break
       }
     }
-    if (target < 0) return
+    if (seqIndex < 0) return
     this.waitingVeil = () => {
-      this.placeAtSceneStart(SCENES[target])
-      this.enterItem(target, { snapSun: true, snapClouds: true })
+      this.placeAtSceneStart(SCENES[sceneIndex])
+      this.enterItem(seqIndex, { snapSun: true, snapClouds: true })
       this.veilTarget = 0
     }
     this.veilTarget = 1
