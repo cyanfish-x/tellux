@@ -157,4 +157,7 @@ notes 取自 CHANGELOG 对应版本段；已有 Release 则更新，可反复重
 - **publish 必须 `--registry https://registry.npmjs.org/`**，否则可能打到 npmmirror 并鉴权失败。
 - **必须 annotated tag**：`release.js` 用 `git tag -a`；轻量 tag 不会被 `git push --follow-tags` 推送（历史上的 v0.1.4/5/6/8 曾因此漏推）。
 - **`pnpm publish --no-git-checks`**：发版在 push 之前，需跳过 pnpm 对未推送 commit 的拦截。
+- **passkey 账号的实测发布配方（2026-12-08 v0.4.0 打通）**：账号 2FA 仅有 security key 时，存量 token 发布必 EOTP；无 token 时 publish 也不会自动串联登录（ENEEDAUTH）。可行路径：`npm adduser --auth-type=web` 网页登录后**紧贴**执行 `npm publish <tgz> --auth-type=web`（tgz 用 `pnpm pack` 产出，绕开 arborist 崩溃），且必须在**真 TTY** 里跑——助手环境用 `Start-Process powershell -File <脚本>` 拉独立窗口并在脚本里注入代理 env（本机 `http://127.0.0.1:7897`），用户在弹出的浏览器里 passkey 确认。
+- **非交互/管道 stdout 下 publish 授权 URL 会被脱敏**（`auth/cli/***`，debug 日志也不落盘），且进程打印后立即退出——人肉点链接救不回来，勿再尝试。对照：`npm login/adduser` 的 login URL 不脱敏，可后台跑 + 从日志抓链接给用户。
+- **本机浏览器唤不起网页时先重启**：Windows URL 协议分发会整体静默故障（聊天软件链接/终端/npm 全部失效，`Start-Process` 还会假成功），Settings 重设默认浏览器无效，重启自愈（2026-12-08 实例）。另 registry.npmjs.org 直连间歇 ECONNRESET，发布/登录轮询建议注入代理 env。
 - **commit message 遵守 Conventional Commits**（`feat:`/`fix:`/`refactor:` 等）：`generate-changelog.js` 按此归类，不规范的会被跳过而不进 changelog；写「版本重点」摘要时仍要阅读 merge / 无前缀 commit，避免漏掉大特性。
