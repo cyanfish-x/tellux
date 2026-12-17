@@ -286,7 +286,7 @@
             <pre class="portal-code"><code><span class="code-token code-token--keyword">import</span> tellux <span class="code-token code-token--keyword">from</span> <span class="code-token code-token--string">'tellux'</span>
 
 <span class="code-token code-token--keyword">const</span> viewer = <span class="code-token code-token--keyword">new</span> tellux.<span class="code-token code-token--class">Viewer</span>(container, {
-  <span class="code-token code-token--property">terrain</span>: { <span class="code-token code-token--property">url</span>: <span class="code-token code-token--string">'https://example.com/terrain/'</span> },
+  <span class="code-token code-token--property">terrain</span>: { <span class="code-token code-token--property">type</span>: <span class="code-token code-token--string">'url'</span>, <span class="code-token code-token--property">url</span>: <span class="code-token code-token--string">'https://example.com/terrain/'</span> },
   <span class="code-token code-token--property">overlays</span>: [{
     <span class="code-token code-token--property">source</span>: {
       <span class="code-token code-token--property">type</span>: <span class="code-token code-token--string">'xyz'</span>,
@@ -294,10 +294,14 @@
     }
   }],
   <span class="code-token code-token--property">camera</span>: {
-    <span class="code-token code-token--property">latitude</span>: <span class="code-token code-token--number">31.2304</span>,
-    <span class="code-token code-token--property">longitude</span>: <span class="code-token code-token--number">121.4737</span>,
-    <span class="code-token code-token--property">height</span>: <span class="code-token code-token--number">1200</span>,
-    <span class="code-token code-token--property">pitch</span>: <span class="code-token code-token--number">-25</span>
+    <span class="code-token code-token--property">destination</span>: {
+      <span class="code-token code-token--property">longitude</span>: <span class="code-token code-token--number">121.4737</span>,
+      <span class="code-token code-token--property">latitude</span>: <span class="code-token code-token--number">31.2304</span>,
+      <span class="code-token code-token--property">height</span>: <span class="code-token code-token--number">1200</span>
+    },
+    <span class="code-token code-token--property">orientation</span>: {
+      <span class="code-token code-token--property">pitch</span>: <span class="code-token code-token--number">-25</span>
+    }
   }
 })
 
