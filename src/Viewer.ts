@@ -17,7 +17,14 @@ import type { ViewerControls } from './controls/ViewerControls'
 import { ViewerInteractionManager } from './controls/ViewerInteractionManager'
 import { Globe, createGlobe } from './Globe'
 import { LayerManager } from './LayerManager'
-import { Terrain, createTerrain } from './Terrain'
+import {
+  Terrain,
+  createTerrain,
+  disposeTerrain,
+  notifyTerrainLoadEnd,
+  notifyTerrainLoadError,
+  notifyTerrainLoadStart
+} from './Terrain'
 import { HismManager } from './hism'
 import { HighlightManager } from './highlight'
 import {
@@ -250,8 +257,12 @@ export type {
   ScreenPosition,
   SampleHeightMostDetailedOptions,
   SampleHeightOptions,
-  TerrainRenderOptions,
+  TerrainEventListener,
+  TerrainEventMap,
+  TerrainLoadErrorEvent,
+  TerrainLoadEvent,
   TerrainOptions,
+  TerrainRenderOptions,
   TerrainTileLoadingOptions,
   Scene3DTileLoadingOptions,
   ThreeDTilesRenderOptions,
@@ -656,7 +667,10 @@ export class Viewer {
         ),
         surfaceMaterialOptions: resolveSurfaceMaterialOptions(undefined),
         sceneTilesetMaterialMode: resolveSceneContentMaterialMode(sceneOptions.atmosphere.lighting.mode),
-        onPointCloudEdlChange: () => this.postProcessing?.applyEffects()
+        onPointCloudEdlChange: () => this.postProcessing?.applyEffects(),
+        onTerrainLoadStart: () => notifyTerrainLoadStart(this.terrain),
+        onTerrainLoadEnd: () => notifyTerrainLoadEnd(this.terrain),
+        onTerrainLoadError: (event) => notifyTerrainLoadError(this.terrain, event)
       })
       constructionScope.defer(() => this.tilesetManager.dispose())
       tilesets = this.tilesetManager
@@ -671,13 +685,16 @@ export class Viewer {
       this.globe = createGlobe(this.tilesetManager, () => {
         if (tilesets) this.syncSurfaceMaterialMode()
       })
-      this.terrain = createTerrain(
-        () => this.tilesetManager.terrainOptions,
-        (terrain) => {
+      this.terrain = createTerrain({
+        getOptions: () => this.tilesetManager.terrainOptions,
+        apply: (terrain) => {
           this.heightSampler.resetForTerrainChange()
           this.tilesetManager.setTerrain(terrain)
-        }
-      )
+        },
+        isLoading: () => this.tilesetManager.terrainIsLoading,
+        isLoaded: () => this.tilesetManager.terrainIsLoaded,
+        getLoadProgress: () => this.tilesetManager.terrainLoadProgress
+      })
       // 贴地分类 pass 仅 WebGL（依赖 setEffects 深度纹理链）；WebGPU 下为 null。
       this.groundClampPass = this.rendererAdapter.supportsWebGLEffects
         ? new GroundClampPass(this.threeCamera)
@@ -1186,6 +1203,7 @@ export class Viewer {
     this.entitiesManager.dispose()
     this.groundClampPass?.dispose()
     this.widgets.dispose()
+    disposeTerrain(this.terrain)
     this.heightSampler.dispose()
     this.targetFlights.dispose()
 

@@ -68,6 +68,9 @@ export interface TilesetManagerOptions {
   surfaceMaterialOptions: SurfaceMaterialOptions
   sceneTilesetMaterialMode: SceneTilesetMaterialMode
   onPointCloudEdlChange?: () => void
+  onTerrainLoadStart?: () => void
+  onTerrainLoadEnd?: () => void
+  onTerrainLoadError?: (event: { error: Error; url: string; isRoot: boolean }) => void
 }
 
 export class TilesetManager {
@@ -89,6 +92,9 @@ export class TilesetManager {
   private readonly rendererSize = new THREE.Vector2()
   private currentImageryLayers: ImageryLayer[] = []
   private currentTerrain: TerrainOptions | undefined
+  private terrainLoadState: 'none' | 'loading' | 'loaded' | 'error' = 'none'
+  private terrainRootLoaded = false
+  private boundTerrainTileset: TilesRenderer | null = null
   private globeShow = true
   private globeOpacity = 1
   private sceneTilesetId = 0
@@ -133,6 +139,9 @@ export class TilesetManager {
     if (this.currentTerrain) {
       this.activeTerrainTileset = this.createTerrainTileset(this.currentTerrain, this.currentImageryLayers)
       this.options.scene.add(this.activeTerrainTileset.group)
+      this.bindTerrainLoadListeners(this.activeTerrainTileset)
+      this.terrainLoadState = 'loading'
+      this.terrainRootLoaded = false
     }
     this.syncGlobeVisibility()
   }
@@ -151,6 +160,22 @@ export class TilesetManager {
 
   get terrainOptions() {
     return this.currentTerrain
+  }
+
+  get terrainIsLoading() {
+    return this.terrainLoadState === 'loading'
+  }
+
+  get terrainIsLoaded() {
+    return this.terrainLoadState === 'loaded'
+  }
+
+  get terrainLoadProgress() {
+    if (this.terrainLoadState === 'loaded') return 1
+    if (this.terrainLoadState !== 'loading' || !this.terrainRootLoaded) return 0
+    const raw = this.activeTerrainTileset?.loadProgress ?? 0
+    if (!Number.isFinite(raw)) return 0
+    return Math.min(1, Math.max(0, raw))
   }
 
   get loadedSceneTilesets() {
@@ -412,6 +437,9 @@ export class TilesetManager {
     this.sceneTilesetOptions.clear()
     this.pointCloudShadingControllers.clear()
     this.pointCloudColorTransform?.dispose()
+    this.unbindTerrainLoadListeners()
+    this.terrainLoadState = 'none'
+    this.terrainRootLoaded = false
     this.activeTerrainTileset?.dispose()
     this.activeSurfaceTileset.dispose()
   }
@@ -526,17 +554,90 @@ export class TilesetManager {
 
   private replaceTerrainTileset(nextTileset: TilesRenderer | null) {
     const previousTileset = this.activeTerrainTileset
+    const previousState = this.terrainLoadState
 
     if (previousTileset) {
+      this.unbindTerrainLoadListeners()
       this.options.scene.remove(previousTileset.group)
       previousTileset.dispose()
     }
     this.activeTerrainTileset = nextTileset
+    this.terrainRootLoaded = false
     if (nextTileset) {
       this.options.scene.add(nextTileset.group)
+      this.bindTerrainLoadListeners(nextTileset)
+      this.terrainLoadState = 'loading'
+      if (previousState !== 'loading') {
+        this.options.onTerrainLoadStart?.()
+      }
+    } else {
+      this.terrainLoadState = 'none'
     }
     this.syncGlobeVisibility()
     this.resize()
+  }
+
+  private readonly handleTerrainLoadTileSet = () => {
+    this.terrainRootLoaded = true
+  }
+
+  private readonly handleTerrainLoadStart = () => {
+    if (this.terrainLoadState === 'loading') return
+    this.terrainLoadState = 'loading'
+    this.options.onTerrainLoadStart?.()
+  }
+
+  private readonly handleTerrainLoadEnd = () => {
+    if (this.terrainLoadState === 'loaded') return
+    this.terrainRootLoaded = true
+    this.terrainLoadState = 'loaded'
+    this.options.onTerrainLoadEnd?.()
+  }
+
+  private readonly handleTerrainUpdateAfter = () => {
+    const tileset = this.boundTerrainTileset
+    if (!tileset || !this.terrainRootLoaded || this.terrainLoadState !== 'loading') return
+    if ((tileset as { isLoading?: boolean }).isLoading) return
+    this.terrainLoadState = 'loaded'
+    this.options.onTerrainLoadEnd?.()
+  }
+
+  private readonly handleTerrainLoadError = (event: { tile: unknown; error: Error; url: string | URL }) => {
+    const isRoot = event.tile === null
+    const error = event.error instanceof Error ? event.error : new Error(String(event.error))
+    if (isRoot) {
+      this.terrainLoadState = 'error'
+    } else if (this.boundTerrainTileset) {
+      // 3d-tiles-renderer dispatches needs-update on tile success but not load-error;
+      // dispatch it here so UpdateOnChangePlugin runs once more and tiles-load-end can fire.
+      this.boundTerrainTileset.dispatchEvent({ type: 'needs-update' })
+    }
+    this.options.onTerrainLoadError?.({
+      error,
+      url: String(event.url),
+      isRoot
+    })
+  }
+
+  private bindTerrainLoadListeners(tileset: TilesRenderer) {
+    this.unbindTerrainLoadListeners()
+    this.boundTerrainTileset = tileset
+    tileset.addEventListener('load-tileset', this.handleTerrainLoadTileSet)
+    tileset.addEventListener('tiles-load-start', this.handleTerrainLoadStart)
+    tileset.addEventListener('tiles-load-end', this.handleTerrainLoadEnd)
+    tileset.addEventListener('update-after', this.handleTerrainUpdateAfter)
+    tileset.addEventListener('load-error', this.handleTerrainLoadError)
+  }
+
+  private unbindTerrainLoadListeners() {
+    const tileset = this.boundTerrainTileset
+    if (!tileset) return
+    tileset.removeEventListener('load-tileset', this.handleTerrainLoadTileSet)
+    tileset.removeEventListener('tiles-load-start', this.handleTerrainLoadStart)
+    tileset.removeEventListener('tiles-load-end', this.handleTerrainLoadEnd)
+    tileset.removeEventListener('update-after', this.handleTerrainUpdateAfter)
+    tileset.removeEventListener('load-error', this.handleTerrainLoadError)
+    this.boundTerrainTileset = null
   }
 
   private syncGlobeVisibility() {

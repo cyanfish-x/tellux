@@ -20,6 +20,7 @@ Tellux 的类型入口是 `dist/index.d.ts`，源码中的公开类型主要从 
 - `EntityTransparencyMode`
 - `SurfaceMaterialMode`
 - `TerrainOptions`
+- `TerrainLoadEvent` / `TerrainLoadErrorEvent` / `TerrainEventMap` / `TerrainEventListener`
 - `ImageryLayerOptions`
 - `Load3DTilesetOptions`
 - `AddModelOptions`

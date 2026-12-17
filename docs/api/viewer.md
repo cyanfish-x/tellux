@@ -113,6 +113,14 @@ glTF 模型集合。`add(options)` 加载 glTF / GLB 并按经纬高放入场景
 
 地形门面。`set(options)` 切换 Cesium quantized-mesh / Ion / 天地图地形；`clear()` 回到无地形模式。URL 地形必须带 `type: 'url'`。
 
+加载状态与事件：
+
+- `isLoading` / `isLoaded` / `loadProgress`（`[0, 1]`）：只读状态 getter。未启用地形或 `destroy()` 后，`isLoading` / `isLoaded` 为 `false`、`loadProgress` 为 `0`。
+- `on(type, listener)` / `off(type, listener)`：监听 `'loadstart'`、`'loadend'`、`'loaderror'`（链式返回 `this`）。回调执行时状态已同步更新。
+- `whenLoaded()`：返回一个在**当前视角**瓦片队列空闲时 resolve 的 Promise；无地形或已空闲时立即 resolve；根元数据加载失败（`isRoot: true`）时 reject；等待期间调用 `set()`、`clear()` 或 `destroy()` 会以取消错误 reject。
+
+流式地形会在相机移动时持续细化瓦片，因此 `isLoaded`、`loadend` 和 `whenLoaded()` 表示**当前视角**的瓦片队列已空闲，而非全球瓦片已全部缓存。
+
 ### `globe`
 
 类型：`Globe`

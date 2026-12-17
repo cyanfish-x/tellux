@@ -69,6 +69,35 @@ viewer.terrain.set({ type: 'url', url: 'https://example.com/terrain/' })
 viewer.terrain.clear()
 ```
 
+## 监听地形加载状态
+
+`viewer.terrain` 暴露了只读状态属性、事件监听和 Promise 辅助方法，用来判断当前视角的地形是否加载完成：
+
+- `viewer.terrain.isLoading`：等待根元数据或当前视角仍有排队/下载/解析中的瓦片时为 `true`。
+- `viewer.terrain.isLoaded`：根元数据已加载且**当前视角**的地形瓦片队列已空闲时为 `true`；未启用地形、根加载失败或销毁后为 `false`。
+- `viewer.terrain.loadProgress`：当前视角的加载进度，范围 `[0, 1]`。
+- `viewer.terrain.on(type, listener)` / `off(type, listener)`：支持 `loadstart`、`loadend`、`loaderror`（返回 `this`，可链式调用）。
+- `viewer.terrain.whenLoaded()`：在当前视角瓦片队列空闲时 resolve；无地形或已空闲时立即 resolve；根元数据加载失败时 reject；等待期间调用 `set()`、`clear()` 或 `viewer.destroy()` 会以取消错误 reject。
+
+::: tip 流式细化语义
+流式地形会在相机移动时持续细化瓦片，因此 `isLoaded`、`loadend` 和 `whenLoaded()` 表示**当前视角**的瓦片队列已空闲，而不是全球地形已全部缓存。相机移动触发新一轮细化时，`isLoaded` 会变回 `false`，完成后再次触发 `loadend`。
+:::
+
+```ts
+viewer.terrain
+  .on('loadstart', (event) => {
+    console.log('terrain loading', event.loadProgress)
+  })
+  .on('loadend', () => {
+    console.log('current view idle', viewer.terrain.isLoaded)
+  })
+  .on('loaderror', (event) => {
+    console.error('terrain error', event.url, event.isRoot, event.error)
+  })
+
+await viewer.terrain.whenLoaded()
+```
+
 ## 影像图层
 
 所有影像图层通过 `viewer.overlays` 管理。`add(options)` 返回图层句柄，可以链式调用其方法。

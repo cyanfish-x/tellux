@@ -1,4 +1,8 @@
-﻿import tellux, { type TerrainOptions } from "../src"
+﻿import tellux, {
+  type TerrainLoadErrorEvent,
+  type TerrainLoadEvent,
+  type TerrainOptions,
+} from "../src"
 import {
   buildTiandituTerrainUrls,
   defaultTiandituToken,
@@ -341,6 +345,47 @@ function bindPanelInteractions(
   }
 }
 
+const handleTerrainLoadStart = (event: TerrainLoadEvent) => {
+  const percent = Math.round(event.loadProgress * 100)
+  setStatus(
+    t(
+      {
+        zh: "当前视角地形加载中…（{percent}%）",
+        en: "Loading terrain for current view… ({percent}%)",
+      },
+      { percent }
+    )
+  )
+}
+
+const handleTerrainLoadEnd = () => {
+  setStatus(
+    t({
+      zh: "当前视角地形瓦片已空闲（移动相机后会继续细化）。",
+      en: "Current view terrain queue is idle (moving the camera may refine further).",
+    })
+  )
+}
+
+const handleTerrainLoadError = (event: TerrainLoadErrorEvent) => {
+  setStatus(
+    event.isRoot
+      ? t(
+          { zh: "地形根元数据加载失败：{msg}", en: "Terrain root load failed: {msg}" },
+          { msg: event.error.message }
+        )
+      : t(
+          { zh: "部分地形瓦片加载失败：{msg}", en: "Terrain tile load failed: {msg}" },
+          { msg: event.error.message }
+        )
+  )
+}
+
+viewer.terrain
+  .on("loadstart", handleTerrainLoadStart)
+  .on("loadend", handleTerrainLoadEnd)
+  .on("loaderror", handleTerrainLoadError)
+
 panel = createTelluxPanel(terrainSchema, {
   id: "terrain-panel",
   title: () => t({ zh: "地形热切换", en: "Terrain hot-swap" }),
@@ -349,6 +394,10 @@ panel = createTelluxPanel(terrainSchema, {
 })
 
 window.addEventListener("beforeunload", () => {
+  viewer.terrain
+    .off("loadstart", handleTerrainLoadStart)
+    .off("loadend", handleTerrainLoadEnd)
+    .off("loaderror", handleTerrainLoadError)
   panel?.dispose()
   viewer.destroy()
 })

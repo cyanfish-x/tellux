@@ -1,3 +1,4 @@
+import type { Terrain } from '../Terrain'
 import type { PointCloudShadingOptions } from './pointCloudShading'
 
 /**
@@ -329,3 +330,58 @@ export interface Load3DTilesetOptions extends ThreeDTilesRenderOptions {
    */
   source: Url3DTilesetOptions | CesiumIon3DTilesetOptions
 }
+
+/**
+ * 地形加载状态事件（`loadstart` / `loadend`）。
+ *
+ * 流式地形会在相机移动时持续细化瓦片，因此 `loadend` 表示**当前视角**的瓦片队列已空闲。
+ *
+ * Terrain loading state event (`loadstart` / `loadend`).
+ *
+ * Streamed terrain keeps refining tiles as the camera moves, so `loadend`
+ * indicates the **current view's** tile queue is idle.
+ */
+export interface TerrainLoadEvent {
+  /** 事件类型。Event type. */
+  readonly type: 'loadstart' | 'loadend'
+  /** 触发事件的地形门面实例。Terrain facade that emitted the event. */
+  readonly terrain: Terrain
+  /** 事件触发时的加载进度，范围 `[0, 1]`。Loading progress in `[0, 1]` when emitted. */
+  readonly loadProgress: number
+}
+
+/**
+ * 地形加载错误事件（`loaderror`）。
+ *
+ * Terrain loading error event (`loaderror`).
+ */
+export interface TerrainLoadErrorEvent {
+  /** 事件类型。Event type. */
+  readonly type: 'loaderror'
+  /** 触发事件的地形门面实例。Terrain facade that emitted the event. */
+  readonly terrain: Terrain
+  /** 加载错误对象。Error object describing the failure. */
+  readonly error: Error
+  /** 失败的资源 URL。URL that failed to load. */
+  readonly url: string
+  /** 是否为根元数据加载失败。Whether the failure occurred while loading root metadata. */
+  readonly isRoot: boolean
+}
+
+/**
+ * 地形门面事件映射。
+ *
+ * Event map supported by {@link Terrain}.
+ */
+export interface TerrainEventMap {
+  loadstart: TerrainLoadEvent
+  loadend: TerrainLoadEvent
+  loaderror: TerrainLoadErrorEvent
+}
+
+/**
+ * 地形门面事件监听函数。
+ *
+ * Event listener for {@link Terrain}.
+ */
+export type TerrainEventListener<T extends keyof TerrainEventMap> = (event: TerrainEventMap[T]) => void
