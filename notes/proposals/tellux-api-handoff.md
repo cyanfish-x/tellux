@@ -1,0 +1,46 @@
+# Tellux 公共 API 设计交接
+
+2026-12-21 · 分支 `dev` · 设计对照基线 `653796e` · 设计评审阶段
+
+**下一步先讨论 D2，确定 Anchor 零姿态时的轴向与默认光照。** 已经完成 V1、Gemini 独立评审、逐项答辩及 V2 整合。尚未冻结新 API、实施重构或决定发布版本。现有用户继续以 [当前 API 文档](../../docs/api/viewer.md) 和[已采纳决策](../decisions/API稳定版设计决策.md)为准。
+
+## 换机后从哪里开始
+
+已有仓库先执行 `git status --short --branch`。工作区干净时切换到 `dev` 并执行 `git pull --ff-only origin dev`。如本机有改动或分支已分叉，先检查差异，保留本机工作。首次下载可执行 `git clone --branch dev https://github.com/cyanfish-x/tellux.git`。仅阅读方案无需安装依赖。
+
+1. 先看 [V2 决策摘要](./tellux-api-design-v2.md#decisions)和[目标结构树](./tellux-api-design-v2.md#tree)，分清结构共识、作者建议与待实测能力。
+2. 接着看 [Anchor 契约](./tellux-api-design-v2.md#space)及[原型 A 和 B 的验收条件](./tellux-api-design-v2.md#gates)。讨论 D2 时同时对照 [Viewer 当前地理矩阵](../../src/Viewer.ts#L986)和[局部光照决策](../decisions/0004-local-vs-globe-lighting.md)。
+3. 按需查 [Gemini 的 F-01 至 F-13、Q-01 至 Q-02 处理记录](./tellux-api-design-v2.md#review)、[迁移对照](./tellux-api-design-v2.md#migration)与[逐符号清单](./tellux-api-design-v2.md#exports)。外部评审和答辩结论已整合，不需要原聊天及本机附件。
+4. [V1 归档](../archive/tellux-api-design-v1.md)保留最初的使用示例和设计理由。其“最终版”“0.5”措辞属于当时设想。两稿有差异时以 V2 作为讨论起点。
+
+## 已达成的结构共识
+
+推广前优先降低公开 API 的长期变动成本。目标架构可以从零设计，既有用户的迁移代价单独评估。设计阶段不要求维持全部旧路径，发布阶段仍须尊重已采纳的稳定承诺。
+
+- 内容归入 `scene`。地形放在 `scene.globe.terrain`，自然环境放在 `scene.environment`。六个集合为 `overlays`、`tilesets`、`models`、`entities`、`instances`、`anchors`。
+- 引擎加载模型走 `models`，应用已有的 Three.js 对象走 `scene.anchors.add(...).bind(object)`。锚点承担局部空间转换，不再加 `objects` 集合。
+- 全局转换归 `viewer.coordinates`，显式写出来源和目标。拾取保留在 Viewer。保留 `camera.controls`，高亮样式与操作集中管理，不增加 `interaction`。
+- `renderer` 管基础渲染，`effects` 管默认内置效果，`pipeline` 负责高级运行时扩展。创建 Viewer 无需手动注册 Stage，初始化选项不包含 `pipeline`。
+
+## 待确认的五项取舍
+
+| 顺序 | V2 建议 | 讨论时需要回答 |
+|---|---|---|
+| D2 | 零姿态采用 +X 东、+Y 上、−Z 北，默认局部光照 | 是否接受现有对象坐标绕 Y 轴相差半圈？Model 与 Anchor 如何共用地理框架，同时保留资产自身前向？ |
+| D1 | `firstRender` 表示首个有效尺寸帧提交，资源分别等待 `ready` 和 `whenIdle` | 是否接受替换 V1 的 `load`？与[旧生命周期计划](../decisions/Viewer生命周期与统一事件实施计划.md)的差异需明确记录 |
+| D3 | 增加只读 `resources` 和可操作的 `widgets` | 哪些能力需要常驻 Viewer，哪些只需创建期配置？多实例隔离独立于此决定 |
+| D4 | 采样空值改 `null`，高亮名用 `highlight`，订阅返回退订函数 | 逐项判断收益，尤其检查旧链式订阅和高度 0 的迁移 |
+| D5 | 推荐异步工厂，独立审批破坏性发布 | 现有构造器、默认导出、旧门面如何过渡？不要提前指定删除版本 |
+
+每次确认一项，在 V2 中同步修订决策状态、结构树、用例和迁移表。未确认的建议保持原状态。只有准备替代既有决策时才更新 ADR。
+
+## 验证边界与后续顺序
+
+- 已按源码基线核对 51 个值导出、167 个类型导出，检查 V2 的示例语法与文档链接。清单描述建议去向，不能据此删除未出现在主示例中的导出。
+- 已用本地依赖计算对象和相机坐标轴，并对照 Float32 下 0.12 米偏移的数值精度。尚未实测 GPU 抖动、阴影、灯光、双后端阶段、性能与完整示例。不能把普通 Mesh 必然抖动或跨后端完全等价当作已证实结论。
+- 实施获准后从 P0 核对真实发布面和消费者，再独立推进资源隔离、集合身份、Anchor 与 Pipeline 原型。重点验证双 Viewer 交错销毁、旧句柄误删、贴地句柄、手动首帧、鼠标事件零隐式拾取，以及双后端只有一次输出变换。
+- [产物门禁](../../src/test/distApiSurface.test.ts#L20)已存在。后续扩展真实包消费与声明生成。运行项目命令使用 pnpm，按[工程规则](../../AGENTS.md)执行对应验证。当前交接只涉及维护者文档。
+
+## 可直接用于新对话的开场
+
+> 继续 Tellux 公共 API 设计。先读 notes/proposals/tellux-api-handoff.md 和其中链接的 V2 决策摘要。沿用已确定的领域边界，先讨论 D2。请拿同一台设备向东移动 100 米、向北移动 50 米的例子，对照现有 OBJECT_FRAME 与候选轴向，解释对原生 Three.js、模型朝向、局部光照及已有资产的影响，给出推荐和验证方法。先讨论，暂不修改源码或发布。
