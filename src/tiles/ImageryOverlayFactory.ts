@@ -311,7 +311,7 @@ export class ImageryOverlayFactory {
 
   private createWMTSOverlay(resource: WMTSImagerySourceOptions, style: ImageryLayerStyleOptions = {}) {
     const overlay = new WMTSTilesOverlay({
-      url: this.normalizeResourceUrl(resource.url),
+      url: this.normalizeWMTSResourceUrl(resource.url),
       layer: resource.layer,
       tileMatrixSet: resource.tileMatrixSet,
       style: resource.style,
@@ -484,6 +484,19 @@ export class ImageryOverlayFactory {
     }
 
     return nextUrl.toString()
+  }
+
+  private normalizeWMTSResourceUrl(url: string) {
+    const placeholders: string[] = []
+    const tokenizedUrl = url.replace(/\{[^{}]+\}/g, (match) => {
+      const token = `__TELLUX_WMTS_TPL_${placeholders.length}__`
+      placeholders.push(match)
+      return token
+    })
+    const normalized = this.normalizeResourceUrl(tokenizedUrl)
+    return placeholders.length === 0
+      ? normalized
+      : normalized.replace(/__TELLUX_WMTS_TPL_(\d+)__/g, (_, index) => placeholders[Number(index)])
   }
 
   private normalizeResourceUrl(url: string) {
