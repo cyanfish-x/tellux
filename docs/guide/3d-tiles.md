@@ -118,5 +118,5 @@ viewer.flyToTarget(layer.tileset, {
 layer.remove()
 
 // 或按 id 移除
-viewer.remove3DTileset('city')
+viewer.tilesets.remove('city')
 ```

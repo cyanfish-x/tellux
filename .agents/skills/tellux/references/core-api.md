@@ -249,7 +249,7 @@ layer.remove()                        // 移除
 
 // 管理器层面
 viewer.overlays.get('id')               // 按 id 查找，不存在返回 null
-viewer.overlays.getAll()                // 全部（返回副本）
+viewer.overlays.list()                  // 全部（返回副本）
 viewer.overlays.move('id', 2)
 viewer.overlays.remove('id')
 viewer.overlays.removeAll()
@@ -421,7 +421,7 @@ viewer.entities.add({
 ```ts
 import tellux, { createWindSwayLeavesMaterial, type HismArchetype } from 'tellux'
 
-const layer = viewer.addHismLayer({
+const layer = viewer.hism.add({
   id: 'forest',
   archetypes: [
     {
@@ -463,7 +463,7 @@ viewer.on('click', (e) => {
 })
 
 layer.remove()
-viewer.getHismRuntimeStats() // 可见实例数、draw calls、LOD 分布
+viewer.hism.getRuntimeStats() // 可见实例数、draw calls、LOD 分布
 ```
 
 ez-tree 叶片风摆：`createWindSwayLeavesMaterial({ rtcUniforms: viewer.hism.rtcUniforms, ... })`。

@@ -100,7 +100,7 @@ function createTiandituTerrainOptions(): TerrainOptions | null {
 
   return {
     type: "tianditu",
-    token,
+    apiToken: token,
     urls,
     tileLoading: {
       enableTileSplitting: true,

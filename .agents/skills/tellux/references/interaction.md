@@ -91,9 +91,9 @@ const terrainHeight = viewer.sampleHeight(
 const positions = [[121.4737, 31.2304], [116.4074, 39.9042], [113.2644, 23.1291]]
 const results = await viewer.sampleHeightMostDetailed(positions)
 
-results.forEach((result, i) => {
-  if (result) {
-    const [lon, lat, height] = result
+results.forEach((height, i) => {
+  const [lon, lat] = positions[i]!
+  if (height !== undefined) {
     console.log(`${lat}, ${lon} 高度 ${height} 米`)
   } else {
     console.log(`${positions[i]} 未命中`)

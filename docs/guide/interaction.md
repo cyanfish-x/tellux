@@ -177,9 +177,9 @@ const positions = [
 
 const results = await viewer.sampleHeightMostDetailed(positions)
 
-results.forEach((result, i) => {
-  if (result) {
-    const [lon, lat, height] = result
+results.forEach((height, i) => {
+  const [lon, lat] = positions[i]!
+  if (height !== undefined) {
     console.log(`${lat}, ${lon} 地表高度 ${height} 米`)
   } else {
     console.log(`${positions[i]} 未命中地表`)

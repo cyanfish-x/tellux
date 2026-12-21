@@ -257,7 +257,7 @@ viewer.overlays.removeAll()
 
 ```ts
 // 获取全部图层（返回副本，不会影响内部顺序）
-const all = viewer.overlays.getAll()
+const all = viewer.overlays.list()
 
 // 按 id 查找，不存在时返回 null
 const layer = viewer.overlays.get('my-layer')

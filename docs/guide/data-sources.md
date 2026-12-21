@@ -28,6 +28,7 @@ const viewer = new tellux.Viewer(container, {
 ```ts
 const viewer = new tellux.Viewer(container, {
   terrain: {
+    type: 'url',
     url: 'https://example.com/terrain/layer.json'
   }
 })

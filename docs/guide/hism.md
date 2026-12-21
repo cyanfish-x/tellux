@@ -38,11 +38,11 @@ const heights = await viewer.sampleHeightMostDetailed(
   placements.map((p) => [p.longitude, p.latitude])
 )
 
-const layer = viewer.addHismLayer({
+const layer = viewer.hism.add({
   id: 'forest',
   archetypes,
   instances: placements.map((p, i) => ({
-    coordinates: [p.longitude, p.latitude, heights[i]![2]],
+    coordinates: [p.longitude, p.latitude, heights[i]!],
     heading: p.heading,
     scale: p.scale,
     archetype: 0
@@ -99,7 +99,7 @@ const leavesMaterial = createWindSwayLeavesMaterial({
   rtcUniforms: viewer.hism.rtcUniforms
 })
 
-viewer.addHismLayer({
+viewer.hism.add({
   // ...
   onUpdate: (_delta, elapsed) => {
     tree.update(elapsed) // 驱动 ez-tree 风摆 uniform
@@ -148,22 +148,20 @@ new tellux.Viewer(container, {
 ## 运行时统计
 
 ```ts
-const stats = viewer.getHismRuntimeStats()
+const stats = viewer.hism.getRuntimeStats()
 // stats.layerCount, stats.totalInstances, stats.visibleInstances
 // stats.visibleClusters / stats.clusterCount
 // stats.drawCalls
 // stats.activeLodCounts['0'] — 各 LOD 可见实例数
 ```
 
-也可通过 `viewer.hism.getRuntimeStats()` 访问同一数据。
-
 ## 图层管理
 
 ```ts
-viewer.getHismLayer('forest')   // 获取图层句柄
-viewer.removeHismLayer('forest') // 按 id 移除
-viewer.hism.list()               // 列出全部图层
-viewer.hism.rtcUniforms          // RTC uniform 桥（自定义材质时传入）
+viewer.hism.get('forest')     // 获取图层句柄
+viewer.hism.remove('forest')  // 按 id 移除
+viewer.hism.list()            // 列出全部图层
+viewer.hism.rtcUniforms       // RTC uniform 桥（自定义材质时传入）
 ```
 
 每个 `HismLayer` 句柄提供 `show` / `remove()` 等运行时控制。

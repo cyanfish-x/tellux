@@ -138,7 +138,7 @@ viewer.scene.atmosphere.shadow.sampleCount = 4   // 1 ~ 16
 `viewer.scene.atmosphere.fallbackAmbientLight` 是独立于夜景的兜底环境光，保证暗面不至于纯黑：
 
 ```ts
-viewer.scene.atmosphere.fallbackAmbientLight.show = true
+viewer.scene.atmosphere.fallbackAmbientLight.enabled = true
 viewer.scene.atmosphere.fallbackAmbientLight.intensity = 0.5
 ```
 

@@ -9,7 +9,7 @@ Tellux 提供统一的 `viewer.highlighter` 门面：按目标类型自动选择
 | `Picked3DTilesFeature` / `ViewerPickResult`（`tilesFeature`） | 半透明叠加几何 | 按 featureId 抽三角面或整 mesh 贴膜 |
 | `ViewerPickResult`（`entity`） | （无） | 当前忽略 |
 
-样式在 `scene.highlight`，与初始化配置同构。
+样式在 `viewer.highlighter`，与初始化配置 `highlighter` 同构。
 
 ## 快速上手
 
@@ -56,22 +56,20 @@ new tellux.Viewer(container, {
 
 ```ts
 const viewer = new tellux.Viewer(container, {
-  scene: {
-    highlight: {
-      outline: {
-        enabled: true,
-        color: '#7cff5b',
-        hiddenColor: '#7cff5b',
-        edgeStrength: 1.5,
-        xray: true
-      },
-      overlay: {
-        enabled: true,
-        color: '#7cff5b',
-        opacity: 0.55,
-        hoverColor: '#38bdf8',
-        hoverOpacity: 0.42
-      }
+  highlighter: {
+    outline: {
+      enabled: true,
+      color: '#7cff5b',
+      hiddenColor: '#7cff5b',
+      edgeStrength: 1.5,
+      xray: true
+    },
+    overlay: {
+      enabled: true,
+      color: '#7cff5b',
+      opacity: 0.55,
+      hoverColor: '#38bdf8',
+      hoverOpacity: 0.42
     }
   }
 })
