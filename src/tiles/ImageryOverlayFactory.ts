@@ -104,6 +104,7 @@ export type ImageryOverlayPluginLike = {
 export type ImageryOverlayContext = {
   plugin: ImageryOverlayPluginLike
   overlays: Map<string, ImageOverlay>
+  layers: Map<string, ImageryLayer>
 }
 
 export type ImageryOverlayFactoryOptions = {
@@ -132,6 +133,7 @@ export class ImageryOverlayFactory {
       enableTileSplitting: options.enableTileSplitting ?? true
     })
     const overlays = new Map<string, ImageOverlay>()
+    const activeLayers = new Map<string, ImageryLayer>()
 
     layers.forEach((layer) => {
       if (!layer.isVisible()) return
@@ -140,11 +142,12 @@ export class ImageryOverlayFactory {
       if (overlay) {
         this.applyLayerStyleToOverlay(layer, overlay)
         overlays.set(layer.id, overlay)
+        activeLayers.set(layer.id, layer)
         plugin.addOverlay(overlay, getLayerOrder(layer))
       }
     })
 
-    return { plugin, overlays }
+    return { plugin, overlays, layers: activeLayers }
   }
 
   createOverlay(source: ImageryLayerSourceOptions, style: ImageryLayerStyleOptions = {}): ImageOverlay | null {
