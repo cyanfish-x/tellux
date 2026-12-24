@@ -91,6 +91,7 @@ export class TilesetManager {
   private readonly imageryOverlayContexts = new WeakMap<TilesRenderer, ImageryOverlayContext>()
   private readonly rendererSize = new THREE.Vector2()
   private currentImageryLayers: ImageryLayer[] = []
+  private surfaceTilingLayer: ImageryLayer | null = null
   private currentTerrain: TerrainOptions | undefined
   private terrainLoadState: 'none' | 'loading' | 'loaded' | 'error' = 'none'
   private terrainRootLoaded = false
@@ -213,9 +214,22 @@ export class TilesetManager {
   setImageryLayers(layers: ImageryLayer[] = []) {
     this.invalidateHeightSamplingTilesetPool()
     this.currentImageryLayers = layers
-    this.replaceSurfaceTileset(this.createSurfaceTileset(this.currentImageryLayers))
+
+    const useDirectOverlay = this.options.useWebGPUCompatibleSurfaceOverlay ?? false
+    const nextPrimaryLayer = layers.find((layer) => layer.isVisible()) ?? null
+
+    if (!useDirectOverlay && nextPrimaryLayer === this.surfaceTilingLayer) {
+      this.reconcileTilesetImageryLayers(this.activeSurfaceTileset, this.currentImageryLayers)
+    } else {
+      this.replaceSurfaceTileset(this.createSurfaceTileset(this.currentImageryLayers))
+    }
+
     if (this.currentTerrain) {
-      this.replaceTerrainTileset(this.createTerrainTileset(this.currentTerrain, this.currentImageryLayers))
+      if (!useDirectOverlay && this.activeTerrainTileset) {
+        this.reconcileTilesetImageryLayers(this.activeTerrainTileset, this.currentImageryLayers)
+      } else {
+        this.replaceTerrainTileset(this.createTerrainTileset(this.currentTerrain, this.currentImageryLayers))
+      }
     }
   }
 
@@ -469,6 +483,7 @@ export class TilesetManager {
   private createSurfaceTileset(layers: ImageryLayer[] = []) {
     const creation = this.surfaceTilesetFactory.create(layers, (layer) => this.getLayerOrder(layer))
 
+    this.surfaceTilingLayer = creation.imageryContext.layers.values().next().value ?? null
     this.imageryOverlayContexts.set(creation.tileset, creation.imageryContext)
     this.surfaceMaterialPlugins.set(creation.tileset, creation.surfaceMaterialPlugin)
     return creation.tileset
@@ -676,6 +691,55 @@ export class TilesetManager {
     target.group.updateMatrixWorld(true)
   }
 
+  private reconcileTilesetImageryLayers(tileset: TilesRenderer, layers: ImageryLayer[]) {
+    const context = this.imageryOverlayContexts.get(tileset)
+    if (!context) return
+
+    const nextVisibleLayersById = new Map<string, ImageryLayer>()
+    layers.forEach((layer) => {
+      if (layer.isVisible()) {
+        nextVisibleLayersById.set(layer.id, layer)
+      }
+    })
+
+    let changed = false
+
+    for (const [id, overlay] of [...context.overlays.entries()]) {
+      const nextLayer = nextVisibleLayersById.get(id)
+      if (!nextLayer || context.layers.get(id) !== nextLayer) {
+        context.plugin.deleteOverlay(overlay)
+        context.overlays.delete(id)
+        context.layers.delete(id)
+        changed = true
+      }
+    }
+
+    layers.forEach((layer, index) => {
+      if (!layer.isVisible()) return
+
+      const existingOverlay = context.overlays.get(layer.id)
+      if (existingOverlay) {
+        context.plugin.setOverlayOrder(existingOverlay, index)
+        this.imageryOverlayFactory.applyLayerStyleToOverlay(layer, existingOverlay)
+        changed = true
+        return
+      }
+
+      const nextOverlay = this.imageryOverlayFactory.createOverlay(layer.source, layer.getStyle())
+      if (!nextOverlay) return
+
+      this.imageryOverlayFactory.applyLayerStyleToOverlay(layer, nextOverlay)
+      context.overlays.set(layer.id, nextOverlay)
+      context.layers.set(layer.id, layer)
+      context.plugin.addOverlay(nextOverlay, index)
+      changed = true
+    })
+
+    if (changed) {
+      this.requestTilesetRender(tileset)
+    }
+  }
+
   private syncTilesetImageryLayer(tileset: TilesRenderer, layer: ImageryLayer) {
     const context = this.imageryOverlayContexts.get(tileset)
     if (!context) return
@@ -685,6 +749,7 @@ export class TilesetManager {
       if (overlay) {
         context.plugin.deleteOverlay(overlay)
         context.overlays.delete(layer.id)
+        context.layers.delete(layer.id)
         this.requestTilesetRender(tileset)
       }
       return
@@ -696,6 +761,7 @@ export class TilesetManager {
 
       overlay = nextOverlay
       context.overlays.set(layer.id, overlay)
+      context.layers.set(layer.id, layer)
       context.plugin.addOverlay(overlay, this.getLayerOrder(layer))
     } else {
       context.plugin.setOverlayOrder(overlay, this.getLayerOrder(layer))
