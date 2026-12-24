@@ -16,9 +16,12 @@ import {
   ImageryOverlayFactory,
   type ImageryOverlayContext
 } from './ImageryOverlayFactory'
+import type { ImageOverlay } from '3d-tiles-renderer/plugins'
 import {
+  clampOverlayOpacity,
   createOverlayDayNightParams,
   syncOverlayDayNightOpacities,
+  type OverlayDayNightFields,
   type OverlayDayNightParams
 } from './overlayDayNight'
 import { SurfaceTilesetFactory } from './SurfaceTilesetFactory'
@@ -89,6 +92,8 @@ export class TilesetManager {
   private readonly surfaceTilesetFactory: SurfaceTilesetFactory
   private readonly terrainTilesetFactory: TerrainTilesetFactory
   private readonly imageryOverlayContexts = new WeakMap<TilesRenderer, ImageryOverlayContext>()
+  private readonly imageryOverlayOrders = new WeakMap<ImageOverlay, number>()
+  private readonly overlayColorScratch = new THREE.Color()
   private readonly rendererSize = new THREE.Vector2()
   private currentImageryLayers: ImageryLayer[] = []
   private surfaceTilingLayer: ImageryLayer | null = null
@@ -216,7 +221,7 @@ export class TilesetManager {
     this.currentImageryLayers = layers
 
     const useDirectOverlay = this.options.useWebGPUCompatibleSurfaceOverlay ?? false
-    const nextPrimaryLayer = layers.find((layer) => layer.isVisible()) ?? null
+    const nextPrimaryLayer = this.findPrimaryVisibleLayer(layers)
 
     if (!useDirectOverlay && nextPrimaryLayer === this.surfaceTilingLayer) {
       this.reconcileTilesetImageryLayers(this.activeSurfaceTileset, this.currentImageryLayers)
@@ -483,8 +488,9 @@ export class TilesetManager {
   private createSurfaceTileset(layers: ImageryLayer[] = []) {
     const creation = this.surfaceTilesetFactory.create(layers, (layer) => this.getLayerOrder(layer))
 
-    this.surfaceTilingLayer = creation.imageryContext.layers.values().next().value ?? null
+    this.surfaceTilingLayer = this.findPrimaryVisibleLayer(layers)
     this.imageryOverlayContexts.set(creation.tileset, creation.imageryContext)
+    this.recordContextOverlayOrders(creation.imageryContext)
     this.surfaceMaterialPlugins.set(creation.tileset, creation.surfaceMaterialPlugin)
     return creation.tileset
   }
@@ -500,6 +506,7 @@ export class TilesetManager {
     )
 
     this.imageryOverlayContexts.set(creation.tileset, creation.imageryContext)
+    this.recordContextOverlayOrders(creation.imageryContext)
     this.surfaceMaterialPlugins.set(creation.tileset, creation.surfaceMaterialPlugin)
     return creation.tileset
   }
@@ -710,6 +717,7 @@ export class TilesetManager {
         context.plugin.deleteOverlay(overlay)
         context.overlays.delete(id)
         context.layers.delete(id)
+        this.imageryOverlayOrders.delete(overlay)
         changed = true
       }
     }
@@ -719,9 +727,15 @@ export class TilesetManager {
 
       const existingOverlay = context.overlays.get(layer.id)
       if (existingOverlay) {
-        context.plugin.setOverlayOrder(existingOverlay, index)
-        this.imageryOverlayFactory.applyLayerStyleToOverlay(layer, existingOverlay)
-        changed = true
+        if (this.imageryOverlayOrders.get(existingOverlay) !== index) {
+          context.plugin.setOverlayOrder(existingOverlay, index)
+          this.imageryOverlayOrders.set(existingOverlay, index)
+          changed = true
+        }
+        if (this.didOverlayStyleChange(layer, existingOverlay)) {
+          this.imageryOverlayFactory.applyLayerStyleToOverlay(layer, existingOverlay)
+          changed = true
+        }
         return
       }
 
@@ -732,6 +746,7 @@ export class TilesetManager {
       context.overlays.set(layer.id, nextOverlay)
       context.layers.set(layer.id, layer)
       context.plugin.addOverlay(nextOverlay, index)
+      this.imageryOverlayOrders.set(nextOverlay, index)
       changed = true
     })
 
@@ -750,11 +765,13 @@ export class TilesetManager {
         context.plugin.deleteOverlay(overlay)
         context.overlays.delete(layer.id)
         context.layers.delete(layer.id)
+        this.imageryOverlayOrders.delete(overlay)
         this.requestTilesetRender(tileset)
       }
       return
     }
 
+    const order = this.getLayerOrder(layer)
     if (!overlay) {
       const nextOverlay = this.imageryOverlayFactory.createOverlay(layer.source, layer.getStyle())
       if (!nextOverlay) return
@@ -762,10 +779,11 @@ export class TilesetManager {
       overlay = nextOverlay
       context.overlays.set(layer.id, overlay)
       context.layers.set(layer.id, layer)
-      context.plugin.addOverlay(overlay, this.getLayerOrder(layer))
+      context.plugin.addOverlay(overlay, order)
     } else {
-      context.plugin.setOverlayOrder(overlay, this.getLayerOrder(layer))
+      context.plugin.setOverlayOrder(overlay, order)
     }
+    this.imageryOverlayOrders.set(overlay, order)
 
     this.imageryOverlayFactory.applyLayerStyleToOverlay(layer, overlay)
     this.requestTilesetRender(tileset)
@@ -779,9 +797,44 @@ export class TilesetManager {
       const overlay = context.overlays.get(layer.id)
       if (overlay) {
         context.plugin.setOverlayOrder(overlay, index)
+        this.imageryOverlayOrders.set(overlay, index)
       }
     })
     this.requestTilesetRender(tileset)
+  }
+
+  private findPrimaryVisibleLayer(layers: ImageryLayer[]) {
+    return layers.find((layer) => layer.isVisible()) ?? null
+  }
+
+  private recordContextOverlayOrders(context: ImageryOverlayContext) {
+    context.overlays.forEach((overlay, id) => {
+      const layer = context.layers.get(id)
+      if (layer) {
+        this.imageryOverlayOrders.set(overlay, this.getLayerOrder(layer))
+      }
+    })
+  }
+
+  private didOverlayStyleChange(layer: ImageryLayer, overlay: ImageOverlay) {
+    const style = layer.getStyle()
+    const nextOpacity = style.opacity ?? 1
+    const dayNight = overlay as Partial<OverlayDayNightFields>
+    if (
+      overlay.opacity !== nextOpacity
+      || dayNight.dayOpacity !== clampOverlayOpacity(style.dayOpacity)
+      || dayNight.nightOpacity !== clampOverlayOpacity(style.nightOpacity)
+    ) {
+      return true
+    }
+
+    const nextColor = style.color !== undefined
+      ? this.overlayColorScratch.set(style.color)
+      : this.overlayColorScratch.set(0xffffff)
+    if (overlay.color instanceof THREE.Color) {
+      return !overlay.color.equals(nextColor)
+    }
+    return overlay.color !== nextColor.getHex()
   }
 
   private getLayerOrder(layer: ImageryLayer) {

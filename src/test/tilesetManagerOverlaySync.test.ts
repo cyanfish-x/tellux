@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { ImageryLayer, LayerManager } from '../LayerManager'
 import type { TelluxRenderer } from '../rendering/RendererAdapter'
+import { ImageryOverlayFactory } from '../tiles/ImageryOverlayFactory'
 import { TilesetManager } from '../tiles/TilesetManager'
 import type { TerrainOptions } from '../types'
 
@@ -310,6 +311,124 @@ describe('TilesetManager incremental imagery overlay sync', () => {
 
       expect(tilesetManager.surfaceTileset).not.toBe(surfaceAfterBase)
       expect(tilesetManager.terrainTileset).not.toBe(terrainAfterBase)
+    } finally {
+      tilesetManager.dispose()
+      dracoLoader.dispose()
+    }
+  })
+
+  it('does not repeatedly rebuild the surface tileset when the first visible layer returns no overlay', () => {
+    const { tilesetManager, overlays, dracoLoader } = createTilesetManagerHarness()
+    const originalCreateOverlay = ImageryOverlayFactory.prototype.createOverlay
+    const createOverlaySpy = vi
+      .spyOn(ImageryOverlayFactory.prototype, 'createOverlay')
+      .mockImplementation(function (this: ImageryOverlayFactory, source, style) {
+        if (source.type === 'xyz' && source.url.includes('/broken/')) {
+          return null
+        }
+        return originalCreateOverlay.call(this, source, style)
+      })
+
+    try {
+      const initialEmptySurface = tilesetManager.surfaceTileset
+
+      overlays.add({
+        id: 'broken-primary',
+        source: {
+          type: 'xyz',
+          url: 'https://example.test/broken/{z}/{y}/{x}.jpg'
+        }
+      })
+
+      const surfaceAfterBrokenPrimary = tilesetManager.surfaceTileset
+      expect(surfaceAfterBrokenPrimary).not.toBe(initialEmptySurface)
+      expect(getPluginOverlays(surfaceAfterBrokenPrimary)).toHaveLength(0)
+
+      const surfaceDisposeSpy = vi.spyOn(surfaceAfterBrokenPrimary, 'dispose')
+
+      overlays.add({
+        id: 'ortho',
+        source: {
+          type: 'xyz',
+          url: 'https://example.test/ortho/{z}/{y}/{x}.png'
+        }
+      })
+      overlays.add({
+        id: 'labels',
+        source: {
+          type: 'xyz',
+          url: 'https://example.test/labels/{z}/{y}/{x}.png'
+        }
+      })
+
+      expect(tilesetManager.surfaceTileset).toBe(surfaceAfterBrokenPrimary)
+      expect(surfaceDisposeSpy).not.toHaveBeenCalled()
+      expect(getPluginOverlays(surfaceAfterBrokenPrimary)).toHaveLength(2)
+
+      expect(overlays.remove('labels')).toBe(true)
+      expect(tilesetManager.surfaceTileset).toBe(surfaceAfterBrokenPrimary)
+      expect(surfaceDisposeSpy).not.toHaveBeenCalled()
+      expect(getPluginOverlays(surfaceAfterBrokenPrimary)).toHaveLength(1)
+    } finally {
+      createOverlaySpy.mockRestore()
+      tilesetManager.dispose()
+      dracoLoader.dispose()
+    }
+  })
+
+  it('skips redundant order, style, and render updates for unchanged overlays during incremental sync', () => {
+    const { tilesetManager, overlays, dracoLoader } = createTilesetManagerHarness()
+
+    try {
+      const base = overlays.add({
+        id: 'base',
+        style: { opacity: 0.9, dayOpacity: 0.8, nightOpacity: 0.3, color: '#ffccaa' },
+        source: {
+          type: 'xyz',
+          url: 'https://example.test/base/{z}/{y}/{x}.jpg'
+        }
+      })
+
+      const surface = tilesetManager.surfaceTileset
+      const plugin = surface.getPluginByName('IMAGE_OVERLAY_PLUGIN') as {
+        setOverlayOrder(overlay: ImageOverlay, order?: number): void
+      }
+      const setOrderSpy = vi.spyOn(plugin, 'setOverlayOrder')
+      const applyStyleSpy = vi.spyOn(ImageryOverlayFactory.prototype, 'applyLayerStyleToOverlay')
+      const dispatchSpy = vi.spyOn(surface, 'dispatchEvent')
+
+      // Adding a trailing overlay only configures the new overlay; existing base is untouched.
+      const labels = overlays.add({
+        id: 'labels',
+        source: {
+          type: 'xyz',
+          url: 'https://example.test/labels/{z}/{y}/{x}.png'
+        }
+      })
+      expect(setOrderSpy).not.toHaveBeenCalled()
+      expect(applyStyleSpy).toHaveBeenCalledTimes(1)
+      expect(applyStyleSpy).toHaveBeenCalledWith(labels, getPluginOverlays(surface)[1])
+      expect(dispatchSpy).toHaveBeenCalledWith({ type: 'needs-render' })
+
+      setOrderSpy.mockClear()
+      applyStyleSpy.mockClear()
+      dispatchSpy.mockClear()
+
+      // Removing the trailing overlay leaves the base order/style untouched.
+      expect(overlays.remove('labels')).toBe(true)
+      expect(setOrderSpy).not.toHaveBeenCalled()
+      expect(applyStyleSpy).not.toHaveBeenCalled()
+      expect(dispatchSpy).toHaveBeenCalledWith({ type: 'needs-render' })
+
+      setOrderSpy.mockClear()
+      applyStyleSpy.mockClear()
+      dispatchSpy.mockClear()
+
+      // Re-applying the exact same layer list triggers no order/style/render updates at all.
+      tilesetManager.setImageryLayers([base])
+      expect(setOrderSpy).not.toHaveBeenCalled()
+      expect(applyStyleSpy).not.toHaveBeenCalled()
+      expect(dispatchSpy).not.toHaveBeenCalled()
     } finally {
       tilesetManager.dispose()
       dracoLoader.dispose()
