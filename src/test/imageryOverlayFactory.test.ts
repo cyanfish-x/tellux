@@ -124,4 +124,40 @@ describe('ImageryOverlayFactory WMTS overlays', () => {
     const imageSource = (overlay as { imageSource?: { dimensions?: Record<string, string | number> } }).imageSource
     expect(imageSource?.dimensions).toEqual({ TIME: '2024-01-01' })
   })
+
+  it('preserves RESTful template placeholders for absolute and relative WMTS URLs', async () => {
+    type InitializableWMTSOverlay = {
+      init(): Promise<unknown>
+      imageSource: { getUrl(x: number, y: number, level: number): string }
+    }
+    const factory = createFactory()
+
+    const absoluteOverlay = factory.createOverlay({
+      type: 'wmts',
+      url: 'https://example.test/wmts/rest/{Style}/{TIME}/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}.png',
+      layer: 'img',
+      tileMatrixSet: 'GoogleMapsCompatible',
+      style: 'default',
+      dimensions: { TIME: '2024-01-01' }
+    }) as unknown as InitializableWMTSOverlay | null
+
+    expect(absoluteOverlay).not.toBeNull()
+    await absoluteOverlay!.init()
+    expect(absoluteOverlay!.imageSource.getUrl(3, 5, 4)).toBe(
+      'https://example.test/wmts/rest/default/2024-01-01/GoogleMapsCompatible/4/5/3.png'
+    )
+
+    const relativeOverlay = factory.createOverlay({
+      type: 'wmts',
+      url: '/gwc/wmts/rest/ortho/{TileMatrixSet}/{TileMatrix}/{TileCol}/{TileRow}?format=image/png',
+      layer: 'ortho',
+      tileMatrixSet: 'EPSG:3857'
+    }) as unknown as InitializableWMTSOverlay | null
+
+    expect(relativeOverlay).not.toBeNull()
+    await relativeOverlay!.init()
+    expect(relativeOverlay!.imageSource.getUrl(10, 20, 6)).toBe(
+      'http://localhost/gwc/wmts/rest/ortho/EPSG:3857/6/10/20?format=image/png'
+    )
+  })
 })
