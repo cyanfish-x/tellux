@@ -132,6 +132,7 @@ export class ImageryOverlayFactory {
       resolution: options.resolution,
       enableTileSplitting: options.enableTileSplitting ?? true
     })
+    this.patchUpdateLayersGuard(plugin)
     const overlays = new Map<string, ImageOverlay>()
     const activeLayers = new Map<string, ImageryLayer>()
 
@@ -393,6 +394,35 @@ export class ImageryOverlayFactory {
       }
 
       setRegionVisible(range, visible)
+    }
+  }
+
+  // TODO(3d-tiles-renderer-upgrade): 3d-tiles-renderer@0.4.28 ImageOverlayPlugin._updateLayers
+  // 在新 overlay 的异步 _initTileSceneOverlayInfo 尚未填充 meshInfo 时就将
+  // material.defines.LAYER_COUNT 设为 overlays.length，而 params.layerInfo.value[i] 仍为 undefined，
+  // 导致 Three.js StructuredUniform 上传 layerInfo[i].color 时抛出
+  // `TypeError: Cannot read properties of undefined (reading 'color')`（同处还误写了
+  // `params.layerMaps.length` / `params.layerInfo.length` 而非 `.value.length`）。
+  // 上游修复后移除此守卫并恢复原生 _updateLayers。
+  private patchUpdateLayersGuard(plugin: ImageOverlayPlugin) {
+    const internal = plugin as unknown as {
+      overlays?: ImageOverlay[]
+      overlayInfo?: Map<ImageOverlay, { tileInfo: Map<unknown, { meshInfo: Map<unknown, unknown> }> }>
+      _updateLayers?: (tile: unknown) => void
+    }
+    const originalUpdateLayers = internal._updateLayers
+    if (typeof originalUpdateLayers !== 'function') return
+
+    internal._updateLayers = (tile: unknown) => {
+      const overlays = internal.overlays ?? []
+      if (overlays.length > 0 && internal.overlayInfo) {
+        const allReady = overlays.every((overlay) => {
+          const info = internal.overlayInfo?.get(overlay)?.tileInfo.get(tile)
+          return Boolean(info && info.meshInfo.size > 0)
+        })
+        if (!allReady) return
+      }
+      originalUpdateLayers.call(plugin, tile)
     }
   }
 

@@ -161,3 +161,69 @@ describe('ImageryOverlayFactory WMTS overlays', () => {
     )
   })
 })
+
+describe('ImageryOverlayFactory ImageOverlayPlugin._updateLayers guard', () => {
+  it('defers updating tile layer uniforms until every overlay has populated meshInfo', () => {
+    const factory = createFactory()
+    const context = factory.createContext([], () => 0)
+    const plugin = context.plugin as unknown as {
+      tiles: { recalculateBytesUsed: () => void }
+      overlays: unknown[]
+      overlayInfo: Map<unknown, { tileInfo: Map<unknown, { meshInfo: Map<unknown, unknown>; target: unknown }> }>
+      tileControllers: Map<unknown, AbortController>
+      meshParams: WeakMap<object, { layerMaps: { value: unknown[]; length?: number }; layerInfo: { value: unknown[]; length?: number } }>
+      _updateLayers: (tile: unknown) => void
+    }
+    plugin.tiles = { recalculateBytesUsed: vi.fn() }
+
+    const material = new THREE.MeshBasicMaterial()
+    material.defines = {}
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material)
+    const tile = { engineData: { scene: mesh } }
+    const params = {
+      layerMaps: { value: [] as unknown[] },
+      layerInfo: { value: [] as unknown[] }
+    }
+    plugin.tileControllers.set(tile, new AbortController())
+    plugin.meshParams.set(mesh, params)
+
+    const overlayA = { color: new THREE.Color(0xffffff), alphaInvert: false, alphaMask: false }
+    const overlayB = { color: new THREE.Color(0xff0000), alphaInvert: false, alphaMask: false }
+    const meshInfoA = new Map([[mesh, { attribute: new THREE.Float32BufferAttribute([0, 0, 0], 3) }]])
+    const meshInfoB = new Map<unknown, unknown>()
+
+    plugin.overlays.push(overlayA)
+    plugin.overlayInfo.set(overlayA, {
+      tileInfo: new Map([[tile, { meshInfo: meshInfoA, target: null }]])
+    })
+
+    // First overlay ready -> updates LAYER_COUNT to 1 with defined layerInfo[0].
+    plugin._updateLayers(tile)
+    expect(mesh.material.defines?.LAYER_COUNT).toBe(1)
+    expect(params.layerInfo.value[0]).toBe(overlayA)
+
+    // Second overlay added before async meshInfo population finishes -> must defer.
+    plugin.overlays.push(overlayB)
+    plugin.overlayInfo.set(overlayB, {
+      tileInfo: new Map([[tile, { meshInfo: meshInfoB, target: null }]])
+    })
+    plugin._updateLayers(tile)
+    expect(mesh.material.defines?.LAYER_COUNT).toBe(1)
+    expect(params.layerInfo.value).toEqual([overlayA])
+
+    // Once overlayB populates meshInfo, update proceeds with both slots defined.
+    meshInfoB.set(mesh, { attribute: new THREE.Float32BufferAttribute([0, 0, 0], 3) })
+    plugin._updateLayers(tile)
+    expect(mesh.material.defines?.LAYER_COUNT).toBe(2)
+    expect(params.layerInfo.value[0]).toBe(overlayA)
+    expect(params.layerInfo.value[1]).toBe(overlayB)
+
+    // Removing all overlays still resets LAYER_COUNT to 0.
+    plugin.overlays.length = 0
+    plugin._updateLayers(tile)
+    expect(mesh.material.defines?.LAYER_COUNT).toBe(0)
+
+    mesh.geometry.dispose()
+    mesh.material.dispose()
+  })
+})
