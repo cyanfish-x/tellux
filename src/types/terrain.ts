@@ -31,12 +31,12 @@ export interface TerrainTileLoadingOptions {
    */
   imageryResolution?: number
   /**
-   * 是否允许影像插件拆分地形瓦片以贴合影像瓦片边界，默认 `false`。
+   * 是否允许影像插件拆分地形瓦片以贴合影像瓦片边界，默认 `true`。
    *
    * 开启后可提升影像边界和高层级贴图清晰度，但会生成额外虚拟瓦片。
    *
    * Allows the imagery plugin to split terrain tiles so they better match imagery
-   * tile boundaries. Defaults to `false`.
+   * tile boundaries. Defaults to `true`.
    *
    * Enabling this can improve imagery boundary alignment and high-level texture
    * clarity, but creates additional virtual tiles.

@@ -56,6 +56,26 @@ const viewer = new tellux.Viewer(container, {
 
 `/draco/gltf/` 是体积更小的 glTF 专用 decoder，只能解三角网格，**不能**解 Draco 压缩的点云（`.pnts`）。只有确定不加载点云时才改用它。
 
+### 内置大气与云静态资源（Vite 开发环境）
+
+大气散射（STBN）、体积云噪声与星空内置资源（`local_weather.png`、`turbulence.png`、`shape.bin`、`shape_detail.bin`、`stbn.bin`、`stars.bin`）默认由打包器按 `new URL('./assets/tellux/...', import.meta.url)` 自动解析输出，通常无需手动拷贝。
+
+如果你在应用中使用 **Vite**，开发服务器（`vite dev`）默认会将 `tellux` 预构建到 `node_modules/.vite/deps/`，但不会一并复制包内二进制资源，导致开发模式下请求这些贴图返回 `404`。请在应用的 `vite.config.ts` 中将 `tellux` 排除出依赖预构建：
+
+```ts
+export default defineConfig({
+  optimizeDeps: {
+    exclude: ['tellux']
+  }
+})
+```
+
+如果你需要将这些内置资源统一托管到自定义静态目录或 CDN，也可以在创建 `Viewer` 前显式指定 `tellux.baseUrl`：
+
+```ts
+tellux.baseUrl = '/static/tellux/'
+```
+
 ## 销毁
 
 不再使用 Viewer 时（例如单页应用路由切换、组件卸载），调用 `destroy()` 释放 WebGL 资源、控制器、已加载纹理和事件监听器，避免 GPU 内存泄漏和事件回调残留。
