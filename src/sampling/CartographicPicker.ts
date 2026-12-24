@@ -39,7 +39,7 @@ export class CartographicPicker {
       if (terrainHit) return terrainHit
     }
 
-    return this.pickTilesetCartographic(this.tilesets.surfaceTileset) ?? this.pickEllipsoidCartographic()
+    return this.pickEllipsoidCartographic()
   }
 
   private pickTilesetCartographic(tileset: TilesRenderer): LonLatHeight | null {
@@ -54,7 +54,7 @@ export class CartographicPicker {
   }
 
   private pickEllipsoidCartographic() {
-    this.tilesets.surfaceTileset.group.updateMatrixWorld(true)
+    this.tilesets.surfaceTileset.group.updateWorldMatrix(true, false)
     this.matrix.copy(this.tilesets.surfaceTileset.group.matrixWorld).invert()
     this.ray.copy(this.raycaster.ray).applyMatrix4(this.matrix)
 
