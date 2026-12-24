@@ -15,6 +15,7 @@ import type {
   GeoJSONImagerySourceOptions,
   ImageryLayerSourceOptions,
   ImageryLayerStyleOptions,
+  MVTFeatureProperties,
   MVTGetStyleCallback,
   MVTImagerySourceOptions,
   WMSImagerySourceOptions,
@@ -22,6 +23,35 @@ import type {
 } from '../types'
 import type { TelluxRenderer } from '../rendering/RendererAdapter'
 import { applyOverlayDayNightStyle } from './overlayDayNight'
+
+const DEFAULT_MVT_TILE_EXTENT = 4096
+
+type MVTVectorTileLayerLike = {
+  extent?: number
+  length: number
+  feature(index: number): unknown
+}
+
+type MVTVectorTileLike = {
+  layers: Record<string, MVTVectorTileLayerLike>
+}
+
+type MVTContentCacheInternal = {
+  fetchOptions?: RequestInit
+  getUrl(x: number, y: number, level: number): string
+  fetchData(url: string, options?: RequestInit): Promise<Response>
+  fetchItem(tokens: [number, number, number], signal?: AbortSignal): Promise<MVTVectorTileLike | null>
+  _parseVectorTile(buffer: ArrayBuffer): Promise<MVTVectorTileLike | null>
+}
+
+type MVTImageSourceInternal = {
+  getStyle?: (layerName: string, properties: MVTFeatureProperties | null) => { order?: number } | null | undefined
+  _contentCache?: MVTContentCacheInternal
+  _canvasRenderer?: {
+    tileExtent: number
+  }
+  _renderVectorTile?: (vectorTile: MVTVectorTileLike) => void
+}
 
 type MVTOverlayOptions = {
   url: string
@@ -35,6 +65,7 @@ type MVTOverlayOptions = {
 
 type MVTOverlayInstance = ImageOverlay & {
   fetchOptions: RequestInit
+  imageSource?: MVTImageSourceInternal
   getTexture(range: number[]): THREE.Texture | null
   lockTexture(range: number[]): Promise<THREE.Texture | null>
 }
@@ -279,6 +310,7 @@ export class ImageryOverlayFactory {
       overlay.fetchOptions = resource.fetchOptions
     }
 
+    this.patchMVTOverlaySource(overlay)
     this.patchMissingTextureFallback(overlay)
     return overlay
   }
@@ -343,6 +375,86 @@ export class ImageryOverlayFactory {
     this.patchMissingTextureFallback(overlay)
 
     return overlay
+  }
+
+  // TODO(3d-tiles-renderer-upgrade): 3d-tiles-renderer@0.4.28 MVTImageSource 将
+  // VectorShapeCanvasRenderer.tileExtent 硬编码为 4096（未读取每层 MVT 规范的 layer.extent），
+  // 且 MVTContentCache.fetchItem 未跳过稀疏图层标准 204/404 空响应而直接喂入 Protobuf 解析抛错。
+  // 上游修复后移除此守卫。
+  private patchMVTOverlaySource(overlay: MVTOverlayInstance) {
+    const imageSource = overlay.imageSource
+    if (!imageSource) return
+
+    const contentCache = imageSource._contentCache
+    if (
+      contentCache &&
+      typeof contentCache.getUrl === 'function' &&
+      typeof contentCache.fetchData === 'function' &&
+      typeof contentCache._parseVectorTile === 'function'
+    ) {
+      contentCache.fetchItem = async ([tx, ty, tl], signal) => {
+        const url = contentCache.getUrl(tx, ty, tl)
+        const response = await contentCache.fetchData(url, { ...contentCache.fetchOptions, signal })
+        if (response.status === 204 || response.status === 404) {
+          return null
+        }
+        if (!response.ok) {
+          throw new Error(`MVTOverlay: Failed to fetch vector tile (HTTP ${response.status}).`)
+        }
+        const buffer = await response.arrayBuffer()
+        return contentCache._parseVectorTile(buffer)
+      }
+    }
+
+    const canvasRenderer = imageSource._canvasRenderer
+    const originalRenderVectorTile = imageSource._renderVectorTile
+    if (canvasRenderer && typeof originalRenderVectorTile === 'function') {
+      const resolveLayerExtent = (layer: MVTVectorTileLayerLike | undefined) => {
+        const extent = Number(layer?.extent)
+        return Number.isFinite(extent) && extent > 0 ? extent : DEFAULT_MVT_TILE_EXTENT
+      }
+
+      imageSource._renderVectorTile = (vectorTile: MVTVectorTileLike) => {
+        if (!vectorTile?.layers) return
+        const layerNames = Object.keys(vectorTile.layers)
+        if (layerNames.length === 0) return
+
+        const previousExtent = canvasRenderer.tileExtent
+        const firstExtent = resolveLayerExtent(vectorTile.layers[layerNames[0]])
+        const uniformExtent = layerNames.every(
+          (name) => resolveLayerExtent(vectorTile.layers[name]) === firstExtent
+        )
+
+        try {
+          if (uniformExtent) {
+            canvasRenderer.tileExtent = firstExtent
+            originalRenderVectorTile.call(imageSource, vectorTile)
+            return
+          }
+
+          const getStyle = imageSource.getStyle
+          const sortedNames = [...layerNames].sort((left, right) => {
+            if (getStyle) {
+              const orderLeft = getStyle(left, null)?.order ?? 0
+              const orderRight = getStyle(right, null)?.order ?? 0
+              if (orderLeft !== orderRight) return orderLeft - orderRight
+            }
+            return left.localeCompare(right)
+          })
+
+          for (const layerName of sortedNames) {
+            const layer = vectorTile.layers[layerName]
+            if (!layer) continue
+            canvasRenderer.tileExtent = resolveLayerExtent(layer)
+            originalRenderVectorTile.call(imageSource, {
+              layers: { [layerName]: layer }
+            })
+          }
+        } finally {
+          canvasRenderer.tileExtent = previousExtent
+        }
+      }
+    }
   }
 
   private patchMissingTiledOverlayReleaseGuard(overlay: WMSOverlayInstance | WMTSOverlayInstance) {
