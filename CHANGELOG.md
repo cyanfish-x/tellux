@@ -7,6 +7,12 @@
 
 ## [Unreleased]
 
+### Bug 修复
+- *(tiles)* 天地图地形合成根 tileset 的 `asset.version` 由 `1.1` 改为 `1.0`，与实际的 region/refine 结构一致（#20）
+
+### 代码重构
+- *(deps)* `3d-tiles-renderer` peer/dev 依赖由 `^0.4.27` 升级到 `^0.5.5`（使用 0.5 的 `downloadQueue.maxJobsPerOrigin`，不再兼容 0.4）（#20）
+
 ## [0.4.1] - 2026-12-08
 
 ### Bug 修复

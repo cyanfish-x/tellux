@@ -181,7 +181,11 @@ export class TiandituTerrainPlugin {
 
     const tileset = {
       asset: {
-        version: '1.1'
+        // 合成根 tileset 只用 1.0 的 region/refine 结构；标 1.1 会让
+        // 下游按 1.1 语义校验/解析，实际内容并不满足。见 issue #20。
+        // The synthetic root only uses 1.0 region/refine structure; claiming
+        // 1.1 makes downstream parsers apply 1.1 semantics it doesn't meet.
+        version: '1.0'
       },
       geometricError: Infinity,
       root: {

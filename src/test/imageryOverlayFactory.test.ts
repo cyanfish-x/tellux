@@ -162,8 +162,8 @@ describe('ImageryOverlayFactory WMTS overlays', () => {
   })
 })
 
-describe('ImageryOverlayFactory ImageOverlayPlugin._updateLayers guard', () => {
-  it('defers updating tile layer uniforms until every overlay has populated meshInfo', () => {
+describe('ImageryOverlayFactory ImageOverlayPlugin._updateLayers (3d-tiles-renderer 0.5)', () => {
+  it('writes every overlay slot even before meshInfo is populated', () => {
     const factory = createFactory()
     const context = factory.createContext([], () => 0)
     const plugin = context.plugin as unknown as {
@@ -171,6 +171,7 @@ describe('ImageryOverlayFactory ImageOverlayPlugin._updateLayers guard', () => {
       overlays: unknown[]
       overlayInfo: Map<unknown, { tileInfo: Map<unknown, { meshInfo: Map<unknown, unknown>; target: unknown }> }>
       tileControllers: Map<unknown, AbortController>
+      tileScenes: Map<unknown, THREE.Object3D>
       meshParams: WeakMap<object, { layerMaps: { value: unknown[]; length?: number }; layerInfo: { value: unknown[]; length?: number } }>
       _updateLayers: (tile: unknown) => void
     }
@@ -185,6 +186,7 @@ describe('ImageryOverlayFactory ImageOverlayPlugin._updateLayers guard', () => {
       layerInfo: { value: [] as unknown[] }
     }
     plugin.tileControllers.set(tile, new AbortController())
+    plugin.tileScenes.set(tile, mesh)
     plugin.meshParams.set(mesh, params)
 
     const overlayA = { color: new THREE.Color(0xffffff), alphaInvert: false, alphaMask: false }
@@ -202,14 +204,18 @@ describe('ImageryOverlayFactory ImageOverlayPlugin._updateLayers guard', () => {
     expect(mesh.material.defines?.LAYER_COUNT).toBe(1)
     expect(params.layerInfo.value[0]).toBe(overlayA)
 
-    // Second overlay added before async meshInfo population finishes -> must defer.
+    // Second overlay added before async meshInfo population finishes:
+    // 0.5 writes its slot anyway (layerInfo defined, layerMaps null), so
+    // StructuredUniform upload no longer reads undefined.color — the bug
+    // the removed 0.4-era guard worked around.
     plugin.overlays.push(overlayB)
     plugin.overlayInfo.set(overlayB, {
       tileInfo: new Map([[tile, { meshInfo: meshInfoB, target: null }]])
     })
     plugin._updateLayers(tile)
-    expect(mesh.material.defines?.LAYER_COUNT).toBe(1)
-    expect(params.layerInfo.value).toEqual([overlayA])
+    expect(mesh.material.defines?.LAYER_COUNT).toBe(2)
+    expect(params.layerInfo.value).toEqual([overlayA, overlayB])
+    expect(params.layerMaps.value[1]).toBeNull()
 
     // Once overlayB populates meshInfo, update proceeds with both slots defined.
     meshInfoB.set(mesh, { attribute: new THREE.Float32BufferAttribute([0, 0, 0], 3) })

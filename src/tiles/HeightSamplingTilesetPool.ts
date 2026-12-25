@@ -64,7 +64,10 @@ export class HeightSamplingTilesetPool {
     tileset.loadSiblings = false
     tileset.errorTarget = 0
     tileset.maxTilesProcessed = 8
-    tileset.downloadQueue.maxJobs = Math.min(tileset.downloadQueue.maxJobs, 4)
+    tileset.downloadQueue.maxJobsPerOrigin = Math.min(
+      tileset.downloadQueue.maxJobsPerOrigin,
+      4
+    )
     tileset.parseQueue.maxJobs = Math.min(tileset.parseQueue.maxJobs, 1)
     tileset.processNodeQueue.maxJobs = Math.min(tileset.processNodeQueue.maxJobs, 2)
   }

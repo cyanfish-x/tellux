@@ -45,7 +45,7 @@
     "prepare": "husky"
   },
   "peerDependencies": {
-    "3d-tiles-renderer": "^0.4.27",
+    "3d-tiles-renderer": "^0.5.5",
     "@mapbox/vector-tile": "^2.0.3",
     "@takram/three-atmosphere": "0.19.1",
     "@takram/three-clouds": "0.7.6",
@@ -64,7 +64,7 @@
     }
   },
   "devDependencies": {
-    "3d-tiles-renderer": "^0.4.27",
+    "3d-tiles-renderer": "^0.5.5",
     "3d-tiles-rendererjs-3dgs-plugin": "^0.1.13",
     "@commitlint/cli": "^21.2.0",
     "@commitlint/config-conventional": "^21.2.0",
