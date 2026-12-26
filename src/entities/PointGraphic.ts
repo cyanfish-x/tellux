@@ -28,6 +28,7 @@ export class PointGraphic {
   private readonly resolveColor: ResolveColor
   private readonly currentColor: THREE.Color
   private readonly currentOutlineColor: THREE.Color
+  private readonly worldPosition: THREE.Vector3
   private currentOutlineWidth: number
   private currentOpacity: number
 
@@ -38,16 +39,17 @@ export class PointGraphic {
     this.resolveColor = resolveColor
     this.currentColor = new THREE.Color(options.color ?? 0xffffff)
     this.currentOutlineColor = new THREE.Color(outline?.color ?? 0xffffff)
+    this.worldPosition = position.clone()
     this.currentOutlineWidth = outlineWidth
     this.currentOpacity = options.opacity ?? 1
 
-    this.fillGeometry = createPointGeometry(position)
+    this.fillGeometry = createPointGeometry()
     this.fillMaterial = createPointMaterial(this.resolveColor(this.currentColor), pixelSize, 0, 'opaque')
     this.fillEdgeMaterial = createPointMaterial(this.resolveColor(this.currentColor), pixelSize, 0, 'edge')
     const group = new THREE.Group()
 
     if (outline) {
-      this.outlineGeometry = createPointGeometry(position)
+      this.outlineGeometry = createPointGeometry()
       this.outlineMaterial = createPointMaterial(this.resolveColor(this.currentOutlineColor), pixelSize + outlineWidth * 2, 0.5, 'opaque')
       this.outlineEdgeMaterial = createPointMaterial(this.resolveColor(this.currentOutlineColor), pixelSize + outlineWidth * 2, 0.5, 'edge')
       group.add(new THREE.Points(this.outlineGeometry, this.outlineEdgeMaterial))
@@ -64,6 +66,9 @@ export class PointGraphic {
       this.object3D = group
     }
 
+    // 局部原点 RTC：双精度世界坐标挂在 object3D.position，几何顶点固定在 (0, 0, 0)，
+    // 让 Three.js 在 CPU Float64 modelViewMatrix 中对消 ECEF 大坐标并保留 copyPosition 精度。
+    this.object3D.position.copy(this.worldPosition)
     this.object3D.matrixAutoUpdate = false
     this.object3D.updateMatrix()
     this.applyOpacity()
@@ -71,13 +76,13 @@ export class PointGraphic {
   }
 
   setPosition(position: THREE.Vector3) {
-    setGeometryPosition(this.fillGeometry, position)
-    setGeometryPosition(this.outlineGeometry, position)
+    this.worldPosition.copy(position)
+    this.object3D.position.copy(this.worldPosition)
+    this.object3D.updateMatrix()
   }
 
   copyPosition(target: THREE.Vector3) {
-    const attribute = this.fillGeometry.getAttribute('position') as THREE.BufferAttribute
-    return target.fromBufferAttribute(attribute, 0)
+    return target.copy(this.worldPosition)
   }
 
   get visualDiameter(): number {
@@ -190,9 +195,10 @@ export class PointGraphic {
   }
 }
 
-function createPointGeometry(position: THREE.Vector3): THREE.BufferGeometry {
+function createPointGeometry(): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([position.x, position.y, position.z]), 3))
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0]), 3))
+  geometry.computeBoundingSphere()
   return geometry
 }
 
@@ -222,11 +228,4 @@ function createPointMaterial(
     material.customProgramCacheKey = () => 'tellux-point-edge'
   }
   return material
-}
-
-function setGeometryPosition(geometry: THREE.BufferGeometry | null, position: THREE.Vector3) {
-  if (!geometry) return
-  const attribute = geometry.getAttribute('position') as THREE.BufferAttribute
-  attribute.setXYZ(0, position.x, position.y, position.z)
-  attribute.needsUpdate = true
 }

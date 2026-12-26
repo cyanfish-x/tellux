@@ -23,6 +23,7 @@ export class PolylineGraphic {
   private readonly geometry: LineGeometry
   private readonly resolveColor: ResolveColor
   private readonly currentColor: THREE.Color
+  private readonly localOrigin = new THREE.Vector3()
   private worldPositions: THREE.Vector3[]
 
   constructor({ worldPositions, options, resolveColor }: PolylineGraphicOptions) {
@@ -31,7 +32,6 @@ export class PolylineGraphic {
     this.currentColor = new THREE.Color(options.color ?? 0xffffff)
     this.worldPositions = clonePositions(worldPositions)
     this.geometry = new LineGeometry()
-    this.geometry.setPositions(toFlatArray(this.worldPositions))
 
     this.material = new LineMaterial({
       color: this.resolveColor(this.currentColor),
@@ -44,9 +44,8 @@ export class PolylineGraphic {
     })
 
     this.object3D = new Line2(this.geometry, this.material)
-    this.object3D.computeLineDistances()
     this.object3D.matrixAutoUpdate = false
-    this.object3D.updateMatrix()
+    this.applyPositions()
   }
 
   get color(): number {
@@ -63,7 +62,16 @@ export class PolylineGraphic {
 
   setPositions(worldPositions: THREE.Vector3[]) {
     this.worldPositions = clonePositions(worldPositions)
-    this.geometry.setPositions(toFlatArray(this.worldPositions))
+    this.applyPositions()
+  }
+
+  private applyPositions() {
+    // 局部原点 RTC：把包围盒中心挂到 object3D.position，LineGeometry 仅存相对偏移，
+    // 避免 6.37e6 米量级 ECEF 坐标直接落入 Float32 顶点缓冲导致近地抖动。
+    computeOrigin(this.worldPositions, this.localOrigin)
+    this.geometry.setPositions(toRelativeFlatArray(this.worldPositions, this.localOrigin))
+    this.object3D.position.copy(this.localOrigin)
+    this.object3D.updateMatrix()
     this.object3D.computeLineDistances()
   }
 
@@ -104,10 +112,33 @@ function clonePositions(positions: THREE.Vector3[]) {
   return positions.map((position) => position.clone())
 }
 
-function toFlatArray(positions: THREE.Vector3[]): number[] {
+function computeOrigin(positions: THREE.Vector3[], target: THREE.Vector3): THREE.Vector3 {
+  if (positions.length === 0) return target.set(0, 0, 0)
+  let minX = Infinity
+  let minY = Infinity
+  let minZ = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  let maxZ = -Infinity
+  for (const p of positions) {
+    if (p.x < minX) minX = p.x
+    if (p.y < minY) minY = p.y
+    if (p.z < minZ) minZ = p.z
+    if (p.x > maxX) maxX = p.x
+    if (p.y > maxY) maxY = p.y
+    if (p.z > maxZ) maxZ = p.z
+  }
+  return target.set(
+    (minX + maxX) * 0.5,
+    (minY + maxY) * 0.5,
+    (minZ + maxZ) * 0.5
+  )
+}
+
+function toRelativeFlatArray(positions: THREE.Vector3[], origin: THREE.Vector3): number[] {
   const flat: number[] = []
   for (const p of positions) {
-    flat.push(p.x, p.y, p.z)
+    flat.push(p.x - origin.x, p.y - origin.y, p.z - origin.z)
   }
   return flat
 }
