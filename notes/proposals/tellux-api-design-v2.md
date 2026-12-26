@@ -34,13 +34,13 @@
 
 | 编号 | 本稿采用的建议 | 另一种选择与代价 | 何时改变建议 |
 |---|---|---|---|
-| D1 | 用 `firstRender` 表示首帧提交，业务资源自行等待 | 保留 `load` 更熟悉，但容易被理解为整场加载结束 | 有明确、可枚举的业务就绪资源集合时，另设计聚合能力 |
-| D2 | Anchor 零姿态取东、上、南，默认局部光照 | 沿用当前对象框架的西、上、北，既有资产无需旋转 | 地理变换、模型与原生资产对照显示新约定代价过高时，保留旧轴向并明确说明 |
-| D3 | 保留八个核心领域，另给 `resources`、`widgets` 两个辅助入口 | 只保留初始化字段更精简，运行时无法查询最终路径和操作挂件 | 若只需要初始化且无实例级字体或 UI 控制需求，移除相应运行时入口 |
-| D4 | 高度空值统一 `null`，目标名用 `highlight`，`on` 返回退订函数 | 保留 `undefined`、`highlighter` 和链式订阅可降低迁移成本 | 如果选择增量兼容发布，优先保留旧名和旧返回值，避免同名行为反转 |
-| D5 | 异步工厂作为目标主入口，包入口与切换版本单独决策 | 一次切换最简洁，渐进迁移能分散用户升级成本 | 评估真实使用面及迁移演练前，不给 `new Viewer`、默认导出或旧门面设移除版本 |
+| D1 | **已确认（2026-12-26）**：用 `firstRender` 表示首帧提交，业务资源自行等待 | 保留 `load` 更熟悉，但容易被理解为整场加载结束 | 有明确、可枚举的业务就绪资源集合时，另设计聚合能力 |
+| D2 | **已确认（2026-12-26）**：Anchor 零姿态取 `+X` 东、`+Y` 上、`-Z` 北（东、上、南右手系），默认 `local` 光照 | 沿用当前对象框架的西、上、北，既有资产无需旋转 | 实施原型验证发现不可接受的阻塞时再复核；glTF 资产自身前向（`+Z`）单独处理，WebGPU 下注明无 `LightingMaskPass` |
+| D3 | **已确认（2026-12-26）**：保留八个核心领域，另给只读 `resources`、可操作 `widgets` 两个辅助入口 | 只保留初始化字段更精简，运行时无法查询最终路径和操作挂件 | 与 Mapbox 等提供生效配置查询的思路一致，且保持初始化与运行时同构 |
+| D4 | **已确认（2026-12-26）**：全项目空值契约（查询无果/当前为空统一 `null`，可选配置/缺省保留 `undefined`），目标名用 `highlight`，`on` 返回退订函数 `() => void` | 保留 `undefined`、`highlighter` 和链式订阅可降低迁移成本 | 迁移指南重点标注 `sampleHeight` 等 `undefined → null` 与 `on()` 返回值变更（高度 `0` 仍为有效值） |
+| D5 | **已确认（2026-12-26）**：统一异步工厂 `Viewer.create`，推广前一次切换（附详实迁移指南） | 渐进过渡能分散升级成本，但需长期并存两套 API | 发布版本号与切换窗口在原型验收通过、准备正式发版时独立审批 |
 
-若现在只评一个问题，优先看 **D2**。局部轴向一旦写入业务资产、动画与存储数据，就很难仅靠改名迁移。其余取舍都可以先用类型和样例验证。
+**D1–D5（含流式等待方法保留 `whenLoaded()`）已于 2026-12-26 全部确认**，可进入 P0 发布面核对与原型验证阶段。
 
 <a id="tree"></a>
 
@@ -58,7 +58,7 @@ viewer
 │   │   ├── show / opacity / ellipsoid / raw
 │   │   ├── material            roughness / metalness / useRoughnessMap
 │   │   └── terrain             current / isLoading / isLoaded / loadProgress
-│   │                           set / clear / whenIdle / on / once / off
+│   │                           set / clear / whenLoaded / on / once / off
 │   ├── environment
 │   │   ├── atmosphere          show / scattering / shadow
 │   │   ├── sky                 show / sun / moon / stars
@@ -126,7 +126,7 @@ await viewer.when('firstRender')
 | `Viewer.create` | 参数与初始 ID 校验通过，渲染器及必需子系统初始化成功，可安全调用门面 | 同步配置错误、必要能力缺失、初始化失败使工厂拒绝，撤销已建 DOM、监听器和资源 |
 | `when('firstRender')` | 容器实际宽高均大于零，完成全部渲染步骤并成功提交第一帧 | 首次提交前的致命渲染故障记住原错误。成功或失败后再次等待都重放同一结果 |
 | `handle.ready` | 该模型、实例层或根数据初始化完成 | 保留原始错误。单一模型 404 不影响 Viewer 成功创建或其他资源 |
-| `whenIdle()` | 已经过本资源当前加载周期的更新，当前视角请求、解析与待提交队列均空闲 | 替换、清空或销毁拒绝旧等待。失败周期不伪装成成功，新周期独立记录 |
+| `whenLoaded()` | 已经过本资源当前加载周期的更新，当前视角请求、解析与待提交队列均空闲 | 替换、清空或销毁拒绝旧等待。失败周期不伪装成成功，新周期独立记录 |
 
 首帧不等待相机停止、地形空闲、影像齐全、可选大气纹理或用户业务资源。空场景只要成功提交就满足条件。零尺寸容器内部使用的 `1×1` 占位不算，真实布局为 `1×1` 则算。该里程碑不保证 GPU 已执行完或浏览器已经呈现。需要等待真实业务内容时，显式组合对应的 `ready` 和后续帧。
 
@@ -188,14 +188,14 @@ interface Loadable<T> {
 
 interface StreamingResource {
   readonly isLoading: boolean
-  whenIdle(options?: { signal?: AbortSignal }): Promise<void>
+  whenLoaded(options?: { signal?: AbortSignal }): Promise<void>
 }
 ```
 
 | 集合 | 一次添加的单位 | 特有操作与就绪条件 |
 |---|---|---|
-| `overlays` | 一个叠加源 | `moveTo(index)` 调整顺序。XYZ、WMTS、WMS、MVT、GeoJSON 保留各自配置。需要异步初始化的源提供 `ready`，持续请求的源提供 `whenIdle` |
-| `tilesets` | 一套 3D Tiles | `ready` 等根数据，`whenIdle` 等当前加载周期。子瓦片失败不把已就绪根数据改成未初始化 |
+| `overlays` | 一个叠加源 | `moveTo(index)` 调整顺序。XYZ、WMTS、WMS、MVT、GeoJSON 保留各自配置。需要异步初始化的源提供 `ready`，持续请求的源提供 `whenLoaded` |
+| `tilesets` | 一套 3D Tiles | `ready` 等根数据，`whenLoaded` 等当前加载周期。子瓦片失败不把已就绪根数据改成未初始化 |
 | `models` | 一个引擎托管模型 | `ready` 后可用 `playAnimation(index)`、`pauseAnimation()`、`stopAnimation()`。`position`、姿态、`scale` 与显隐在加载期间可预设 |
 | `entities` | 一个地理业务实体 | 同步获得图形门面。`point`、`polyline`、`polygon`、`symbol.icon`、`symbol.text` 及 `properties` 按配置提供 |
 | `instances` | 一组实例 | `ready` 等原型和实例缓冲完成初始化。保留多原型、多部件、LOD、聚类、拾取和统计能力 |
@@ -265,11 +265,11 @@ globe.material.roughness = 0.8
 
 const { terrain } = globe
 terrain.set({ type: 'url', url: '/terrain/' })
-await terrain.whenIdle({ signal: controller.signal })
+await terrain.whenLoaded({ signal: controller.signal })
 terrain.clear()
 ```
 
-`terrain` 门面不随换源而更换。`current` 表示当前源，缺省为 `null`。支持 URL、Cesium ion 和天地图等已有来源。`set` 创建新的资源代次，`clear` 取消旧代次。无地形时 `whenIdle` 立即成功。刚设置新源还没发生首轮更新时不能因队列暂空而提前完成。
+`terrain` 门面不随换源而更换。`current` 表示当前源，缺省为 `null`。支持 URL、Cesium ion 和天地图等已有来源。`set` 创建新的资源代次，`clear` 取消旧代次。无地形时 `whenLoaded` 立即成功。刚设置新源还没发生首轮更新时不能因队列暂空而提前完成。
 
 `isLoading`、`isLoaded`、`loadProgress` 和 `loadstart / loadend / loaderror` 均描述当前视角加载周期。失败周期在队列收敛后以明确错误结束，晚到等待得到该周期的结果。新周期可以重试。持续移动时允许长期不空闲，调用方可用 `signal` 退出。没有“全球资源全部加载”的承诺。
 
@@ -371,9 +371,9 @@ box.material.dispose()
 
 ### 5.3 三项待实测契约
 
-1. **轴向。** D2 候选为右手系，零姿态 `+X` 东、`+Y` 上、`-Z` 北，`scale = 1` 时一单位一米。航向从北顺时针为正。当前 `OBJECT_FRAME` 的 `+X` 西、`+Z` 北，迁移时相差绕 Y 轴半圈。`getLocalToWorldMatrix`、Anchor 和 Model 地理框架必须一致，资产固有前向单独处理。世界与局部互转计入完整姿态和缩放，拒绝不可逆缩放。嵌套对象使用 `getWorldPosition`，不能把子节点的 `position` 当成锚点局部坐标。
+1. **轴向（D2 已确认，待原型验收）。** 右手系，零姿态 `+X` 东、`+Y` 上、`-Z` 北，`scale = 1` 时一单位一米。航向从北顺时针为正。当前 `OBJECT_FRAME` 的 `+X` 西、`+Z` 北，迁移时相差绕 Y 轴半圈。`getLocalToWorldMatrix`、Anchor 和 Model 地理框架必须一致，资产固有前向（如 glTF `+Z`）单独处理。世界与局部互转计入完整姿态和缩放，拒绝不可逆缩放。嵌套对象使用 `getWorldPosition`，不能把子节点的 `position` 当成锚点局部坐标。
 2. **精度。** 对外 `matrixWorld` 与 `getWorldPosition` 保持 ECEF。当地球半径约为 6,378,137 米时，直接把绝对坐标转成 Float32 会丢掉 0.12 米偏移。CPU 先相减再转换仍能保留约 0.12 米。普通投影、GPU 世界空间着色、实例和阴影应分别测试。现有 RTC 实例工具不能自动覆盖任意 Mesh 或自定义 Shader。
-3. **光照。** 建议 `lighting: 'local'` 保留原生材质与前向光照，`'globe'` 参与地表光照。局部光照标记只解决重复着色，灯光挂到 Group 下不会自动限制照射对象。模型和锚点共同统计光照需求，解绑一个来源不能关闭其他来源。覆盖嵌套与动态新增子节点，恢复原有 Layers。WebGPU 隔离尚未验证，不宣称任意材质跨后端等价。
+3. **光照（D2 已确认，待原型验收）。** 默认 `lighting: 'local'`，保留原生材质与前向光照（不被大气管线 `dayLightFactor` 压暗）；显式设为 `'globe'` 时参与地表光照。局部光照标记只解决重复着色，灯光挂到 Group 下不会自动限制照射对象。模型和锚点共同统计光照需求，解绑一个来源不能关闭其他来源。覆盖嵌套与动态新增子节点，恢复原有 Layers。WebGPU 当前无 `LightingMaskPass`，文档需明确边界：不宣称 `post-process` 模式下跨后端按像素隔离等价。
 
 若新轴向或局部光照未通过对照，保留已验证的对象框架或限制支持模式，撤下未验证示例。原生绑定和空间转换可以独立推进。
 
@@ -619,7 +619,7 @@ async function mountPark(container: HTMLElement, label: HTMLElement, loading: HT
 |---|---|---|
 | `new Viewer`、`viewer.ready`、已有 `Viewer.create` | 统一 `await Viewer.create(...)` | 现有工厂已存在。收回公开构造权另行决策，不能直接删构造函数 |
 | 无等价全局加载事件 | `when('firstRender')` | 替换 V1 设想的 `load`，不能替代业务就绪 |
-| `viewer.globe / terrain` | `scene.globe / scene.globe.terrain` | `whenLoaded` 改 `whenIdle`，明确新周期、失败和晚到等待 |
+| `viewer.globe / terrain` | `scene.globe / scene.globe.terrain` | 保留 `whenLoaded`（与 `isLoaded` / `loadend` 一致），明确新周期、失败和晚到等待 |
 | `viewer.overlays / tilesets / models` | `scene.overlays / tilesets / models` | 数据源统一放到 `source`。检查初始列表、排序、模型失败留存 |
 | `viewer.entities`、原 `scene.entities.transparency` | `scene.entities` 集合及其 `transparency` | `getById → get`、`values → list()`、`contains → has`，初始项放 `items`，查空转 `null` |
 | `viewer.hism` | `scene.instances` | 审查原型、统计、单实例拾取及声明可达性。`scene.anchors` 为新增空间入口 |
