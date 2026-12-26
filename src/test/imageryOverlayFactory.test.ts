@@ -167,7 +167,6 @@ describe('ImageryOverlayFactory ImageOverlayPlugin._updateLayers (3d-tiles-rende
     const factory = createFactory()
     const context = factory.createContext([], () => 0)
     const plugin = context.plugin as unknown as {
-      tiles: { recalculateBytesUsed: () => void }
       overlays: unknown[]
       overlayInfo: Map<unknown, { tileInfo: Map<unknown, { meshInfo: Map<unknown, unknown>; target: unknown }> }>
       tileControllers: Map<unknown, AbortController>
@@ -175,7 +174,6 @@ describe('ImageryOverlayFactory ImageOverlayPlugin._updateLayers (3d-tiles-rende
       meshParams: WeakMap<object, { layerMaps: { value: unknown[]; length?: number }; layerInfo: { value: unknown[]; length?: number } }>
       _updateLayers: (tile: unknown) => void
     }
-    plugin.tiles = { recalculateBytesUsed: vi.fn() }
 
     const material = new THREE.MeshBasicMaterial()
     material.defines = {}
