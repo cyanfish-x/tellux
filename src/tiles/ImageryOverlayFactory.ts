@@ -18,7 +18,8 @@ import type {
   MVTGetStyleCallback,
   MVTImagerySourceOptions,
   WMSImagerySourceOptions,
-  WMTSImagerySourceOptions
+  WMTSImagerySourceOptions,
+  XYZImagerySourceOptions
 } from '../types'
 import type { TelluxRenderer } from '../rendering/RendererAdapter'
 import { applyOverlayDayNightStyle } from './overlayDayNight'
@@ -70,6 +71,12 @@ type GeoJSONOverlayConstructor = new (options: GeoJSONOverlayOptions) => GeoJSON
 
 type ReleasableImageSource = {
   release(...args: number[]): void
+}
+
+type XYZOverlayInstance = InstanceType<typeof XYZTilesOverlay> & {
+  imageSource?: ReleasableImageSource
+  getTexture(range: number[], level?: number | null): THREE.Texture | null
+  lockTexture(range: number[], level?: number | null): Promise<THREE.Texture | null>
 }
 
 type WMSOverlayInstance = InstanceType<typeof WMSTilesOverlay> & {
@@ -155,15 +162,7 @@ export class ImageryOverlayFactory {
 
     switch (source.type) {
       case 'xyz':
-        overlay = new XYZTilesOverlay({
-          url: source.url,
-          levels: source.levels,
-          tileDimension: source.tileDimension,
-          projection: source.projection,
-          opacity: style.opacity,
-          color: style.color === undefined ? undefined : new THREE.Color(style.color),
-          preprocessURL: source.preprocessURL
-        })
+        overlay = this.createXYZOverlay(source, style)
         break
       case 'cesium-ion':
         overlay = new CesiumIonOverlay({
@@ -204,6 +203,23 @@ export class ImageryOverlayFactory {
     } else {
       overlay.color = new THREE.Color(0xffffff)
     }
+  }
+
+  private createXYZOverlay(resource: XYZImagerySourceOptions, style: ImageryLayerStyleOptions = {}) {
+    const overlay = new XYZTilesOverlay({
+      url: resource.url,
+      levels: resource.levels,
+      tileDimension: resource.tileDimension,
+      projection: resource.projection,
+      opacity: style.opacity,
+      color: style.color === undefined ? undefined : new THREE.Color(style.color),
+      preprocessURL: resource.preprocessURL
+    }) as XYZOverlayInstance
+
+    this.patchMissingTiledOverlayReleaseGuard(overlay)
+    this.patchMissingTextureFallback(overlay)
+
+    return overlay
   }
 
   private createGeoJSONOverlay(resource: GeoJSONImagerySourceOptions, style: ImageryLayerStyleOptions = {}) {
@@ -344,7 +360,7 @@ export class ImageryOverlayFactory {
     return overlay
   }
 
-  private patchMissingTiledOverlayReleaseGuard(overlay: WMSOverlayInstance | WMTSOverlayInstance) {
+  private patchMissingTiledOverlayReleaseGuard(overlay: XYZOverlayInstance | WMSOverlayInstance | WMTSOverlayInstance) {
     const imageSource = overlay.imageSource
     if (!imageSource) return
 
@@ -359,7 +375,12 @@ export class ImageryOverlayFactory {
     }
   }
 
-  private patchMissingTextureFallback(overlay: Pick<GeoJSONOverlayInstance | MVTOverlayInstance | WMSOverlayInstance | WMTSOverlayInstance, 'getTexture' | 'lockTexture'>) {
+  private patchMissingTextureFallback(
+    overlay: Pick<
+      GeoJSONOverlayInstance | MVTOverlayInstance | XYZOverlayInstance | WMSOverlayInstance | WMTSOverlayInstance,
+      'getTexture' | 'lockTexture'
+    >
+  ) {
     const getTexture = overlay.getTexture.bind(overlay)
     overlay.getTexture = (range: number[], level?: number | null) => {
       return getTexture(range, level) ?? this.options.transparentOverlayTexture

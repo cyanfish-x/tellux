@@ -1,4 +1,4 @@
-import { WMSTilesOverlay, WMTSTilesOverlay } from '3d-tiles-renderer/plugins'
+import { WMSTilesOverlay, WMTSTilesOverlay, XYZTilesOverlay } from '3d-tiles-renderer/plugins'
 import * as THREE from 'three'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -231,5 +231,61 @@ describe('ImageryOverlayFactory ImageOverlayPlugin._updateLayers (3d-tiles-rende
 
     mesh.geometry.dispose()
     mesh.material.dispose()
+  })
+})
+
+describe('ImageryOverlayFactory XYZ overlays', () => {
+  it('falls back to transparentOverlayTexture when XYZ getTexture or lockTexture returns null', async () => {
+    const fallbackTexture = new THREE.Texture()
+    const factory = new ImageryOverlayFactory({
+      renderer: {} as never,
+      transparentOverlayTexture: fallbackTexture
+    })
+
+    const overlay = factory.createOverlay({
+      type: 'xyz',
+      url: 'https://example.test/tiles/{z}/{x}/{y}.png',
+      levels: 18
+    }) as unknown as InstanceType<typeof XYZTilesOverlay> & {
+      regionImageSource: {
+        get: (...args: unknown[]) => THREE.Texture | null
+        lock: (...args: unknown[]) => Promise<THREE.Texture | null>
+      }
+      getTexture(range: number[], level?: number | null): THREE.Texture | null
+      lockTexture(range: number[], level?: number | null): Promise<THREE.Texture | null>
+    }
+
+    expect(overlay).toBeInstanceOf(XYZTilesOverlay)
+    overlay.regionImageSource = {
+      get: () => null,
+      lock: async () => null
+    }
+
+    expect(overlay.getTexture([0, 0, 1, 1], 0)).toBe(fallbackTexture)
+    await expect(overlay.lockTexture([0, 0, 1, 1], 0)).resolves.toBe(fallbackTexture)
+  })
+
+  it('guards XYZ imageSource.release against missing DataCache key errors while rethrowing unexpected errors', () => {
+    const factory = createFactory()
+    const overlay = factory.createOverlay({
+      type: 'xyz',
+      url: 'https://example.test/tiles/{z}/{x}/{y}.png'
+    }) as unknown as {
+      imageSource: {
+        release: (...args: number[]) => void
+        releaseViaFullKey: (key: string) => void
+      }
+    }
+
+    // Releasing an untracked tile key on a fresh DataCache throws the missing-key error natively,
+    // which the guard must swallow cleanly.
+    expect(() => overlay.imageSource.release(0, 0, 0)).not.toThrow()
+
+    // Non-DataCache errors must still propagate.
+    const unexpectedError = new Error('Unexpected cache corruption')
+    vi.spyOn(overlay.imageSource, 'releaseViaFullKey').mockImplementationOnce(() => {
+      throw unexpectedError
+    })
+    expect(() => overlay.imageSource.release(1, 2, 3)).toThrow(unexpectedError)
   })
 })
