@@ -5,7 +5,8 @@ import { PolylineGraphic } from './PolylineGraphic'
 import { PolygonGraphic } from './PolygonGraphic'
 import { GroundPolylineGraphic } from './GroundPolylineGraphic'
 import { GroundPolygonGraphic } from './GroundPolygonGraphic'
-import { SymbolGraphic } from './SymbolGraphic'
+import { SymbolGraphic, type SymbolIconCache } from './SymbolGraphic'
+import type { FontRegistry } from './GlyphAtlas'
 import { PointGraphics, PolylineGraphics, PolygonGraphics, SymbolGraphics } from './EntityGraphics'
 import { tagObject3DWithEntity } from '../sampling/EntityPicker'
 import type {
@@ -45,6 +46,8 @@ export interface EntityContext {
    * Entity color resolver for the current Viewer. Uses the default resolver when omitted.
    */
   resolveColor?: ResolveColor
+  fontRegistry?: FontRegistry
+  iconCache?: SymbolIconCache
 }
 
 /**
@@ -116,7 +119,9 @@ export class Entity {
       this.symbolGraphic = new SymbolGraphic({
         position,
         options: options.symbol,
-        pixelRatio: this.context.pixelRatio()
+        pixelRatio: this.context.pixelRatio(),
+        fontRegistry: this.context.fontRegistry,
+        iconCache: this.context.iconCache
       })
       this.root.add(this.symbolGraphic.object3D)
     }

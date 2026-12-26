@@ -19,6 +19,7 @@ import {
 } from '@takram/three-atmosphere'
 import { Ellipsoid } from '@takram/three-geospatial'
 
+import type { TelluxAssetName } from '../assets'
 import type { AtmosphereRuntimeState, CloudRuntimeState } from './AtmosphereRuntimeState'
 import { getTelluxAssetUrl } from '../config'
 import type { TelluxWebGPURenderer } from './RendererAdapter'
@@ -93,7 +94,8 @@ export class WebGPUAtmosphereManager {
     private readonly postProcessing: WebGPUPostProcessingGraph,
     private readonly renderer: TelluxWebGPURenderer,
     threeScene: THREE.Scene,
-    private readonly camera: THREE.PerspectiveCamera
+    private readonly camera: THREE.PerspectiveCamera,
+    private readonly resolveAssetUrl: (assetName: TelluxAssetName) => string = getTelluxAssetUrl
   ) {
     this.registerAtmosphereLightNode()
 
@@ -202,7 +204,7 @@ export class WebGPUAtmosphereManager {
     if (this.isDisposed || this.isStarsLoading || this.starsReady) return
 
     this.isStarsLoading = true
-    this.textureLoader.loadBuffer(getTelluxAssetUrl('stars'), (buffer) => {
+    this.textureLoader.loadBuffer(this.resolveAssetUrl('stars'), (buffer) => {
       if (this.isDisposed) return
 
       const previousStarsNode = this.skyNode.starsNode

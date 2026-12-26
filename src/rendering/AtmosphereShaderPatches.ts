@@ -124,7 +124,11 @@ export function patchStarsRendering(starsMaterial: StarsMaterial) {
   material.needsUpdate = true
 }
 
-export function patchAerialPerspectiveShader(effect: AerialPerspectiveEffect, nightColor: THREE.Color) {
+export function patchAerialPerspectiveShader(
+  effect: AerialPerspectiveEffect,
+  nightColor: THREE.Color,
+  defaultMaskTexture?: THREE.Texture
+) {
   const uniforms = effect.uniforms as unknown as DynamicUniforms
   uniforms.set(INSCATTER_INTENSITY_UNIFORM, new THREE.Uniform(1))
   uniforms.set(INSCATTER_HORIZON_BLEND_UNIFORM, new THREE.Uniform(1))
@@ -135,7 +139,10 @@ export function patchAerialPerspectiveShader(effect: AerialPerspectiveEffect, ni
   uniforms.set(POST_PROCESS_NIGHT_SKY_INTENSITY_UNIFORM, new THREE.Uniform(0))
   uniforms.set(POST_PROCESS_NIGHT_MOON_GLOW_INTENSITY_UNIFORM, new THREE.Uniform(0))
   uniforms.set(POST_PROCESS_DAY_LIGHT_FACTOR_UNIFORM, new THREE.Uniform(1))
-  uniforms.set(LIGHTING_MASK_BUFFER_UNIFORM, new THREE.Uniform(getDefaultLightingMaskTexture()))
+  uniforms.set(
+    LIGHTING_MASK_BUFFER_UNIFORM,
+    new THREE.Uniform(defaultMaskTexture ?? getDefaultLightingMaskTexture())
+  )
 
   const shaderEffect = effect as unknown as PatchableEffectShader
   const fragmentShader = shaderEffect.getFragmentShader()

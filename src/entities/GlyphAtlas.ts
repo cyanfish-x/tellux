@@ -188,7 +188,8 @@ class FontGlyphAtlas {
 
   constructor(
     private readonly font: string,
-    private readonly fontWeight: FontWeight
+    private readonly fontWeight: FontWeight,
+    initialMsdfAtlas: MsdfAtlas | null = null
   ) {
     this.tinySdf = new OptimizedTinySDF({
       fontFamily: font,
@@ -197,10 +198,9 @@ class FontGlyphAtlas {
       buffer: TINY_BUFFER,
       radius: TINY_RADIUS
     })
-    // 应用在 atlas 创建之前就已预加载的 MSDF（见 setMsdfAtlasForFont）
-    const pending = pendingMsdfAtlases.get(this.atlasKey)
-    if (pending) {
-      this.msdfAtlas = pending
+    // 应用在 atlas 创建之前就已预加载的 MSDF（见 setMsdfAtlas）
+    if (initialMsdfAtlas) {
+      this.msdfAtlas = initialMsdfAtlas
     }
   }
 
@@ -325,28 +325,145 @@ class FontGlyphAtlas {
   }
 }
 
-const fontAtlases = new Map<string, FontGlyphAtlas>()
-
-/** 在 FontGlyphAtlas 创建之前预加载的 MSDF atlas（按 font+weight 暂存） */
-const pendingMsdfAtlases = new Map<string, MsdfAtlas>()
-
 /** atlas 变化监听器（SymbolGraphic 注册，atlas 加载/卸载时触发文字重建） */
 type AtlasChangeListener = (font: string, fontWeight: FontWeight) => void
-const atlasChangeListeners = new Set<AtlasChangeListener>()
+
+export class FontRegistry {
+  private readonly fontAtlases = new Map<string, FontGlyphAtlas>()
+  /** 本实例显式设置或覆盖的 MSDF atlas（值为 null 表示显式覆盖为回退 TinySDF） */
+  private readonly ownMsdfAtlases = new Map<string, MsdfAtlas | null>()
+  private readonly atlasChangeListeners = new Set<AtlasChangeListener>()
+  private readonly fallbackUnsubscribe: (() => void) | null
+
+  constructor(private readonly fallback?: FontRegistry) {
+    this.fallbackUnsubscribe = fallback
+      ? fallback.onAtlasChange((font, fontWeight) => {
+          const key = `${fontWeight}|${font}`
+          if (this.ownMsdfAtlases.has(key)) return
+          const fontAtlas = this.fontAtlases.get(key)
+          if (fontAtlas) {
+            fontAtlas.setMsdfAtlas(fallback.getEffectiveMsdfAtlas(key))
+          }
+          this.notifyAtlasChange(font, fontWeight)
+        })
+      : null
+  }
+
+  onAtlasChange(listener: AtlasChangeListener): () => void {
+    this.atlasChangeListeners.add(listener)
+    return () => {
+      this.atlasChangeListeners.delete(listener)
+    }
+  }
+
+  private notifyAtlasChange(font: string, fontWeight: FontWeight) {
+    this.atlasChangeListeners.forEach((listener) => listener(font, fontWeight))
+  }
+
+  private getEffectiveMsdfAtlas(key: string): MsdfAtlas | null {
+    if (this.ownMsdfAtlases.has(key)) {
+      return this.ownMsdfAtlases.get(key) ?? null
+    }
+    return this.fallback?.getEffectiveMsdfAtlas(key) ?? null
+  }
+
+  setMsdfAtlas(font: string, fontWeight: FontWeight, atlas: MsdfAtlas | null) {
+    const key = `${fontWeight}|${font}`
+    this.ownMsdfAtlases.set(key, atlas)
+    const fontAtlas = this.fontAtlases.get(key)
+    if (fontAtlas) {
+      fontAtlas.setMsdfAtlas(atlas)
+    }
+    this.notifyAtlasChange(font, fontWeight)
+  }
+
+  async preloadMsdfAtlas(
+    font: string,
+    fontWeight: FontWeight,
+    basePath: string
+  ): Promise<MsdfAtlas> {
+    const atlas = await loadMsdfAtlas(basePath)
+    this.setMsdfAtlas(font, fontWeight, atlas)
+    return atlas
+  }
+
+  createGlyphTextRun(config: GlyphTextConfig, pixelRatio: number): GlyphTextRun {
+    const { fontScale, sdfRadius, smoothing } = computeGlyphSdfUniforms(config.fontSize, pixelRatio)
+    const atlas = this.getFontAtlas(config.font, config.fontWeight)
+    const lines = shapeLines(config, atlas, fontScale)
+    const lineHeight = config.fontSize * config.lineHeight
+    const positioned: PositionedGlyph[] = []
+
+    let contentW = 0
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+      const line = lines[lineIndex]
+      let x = 0
+      for (const glyph of line.glyphs) {
+        positioned.push({ glyph, x, lineTop: lineIndex * lineHeight })
+        x += glyph.metrics.advance * fontScale
+      }
+      contentW = Math.max(contentW, line.width)
+    }
+    const contentH = Math.max(lineHeight, lines.length * lineHeight)
+    const centerX = contentW / 2
+    const centerY = contentH / 2
+    const pr = Math.max(0.01, pixelRatio)
+
+    const quads = positioned.map(({ glyph, x, lineTop }) => {
+      const rectBuffer = glyph.buffer
+      const left = x + (glyph.metrics.left - rectBuffer) * fontScale
+      const top = lineTop + config.fontSize - (glyph.metrics.top + rectBuffer) * fontScale
+      const w = glyph.rectW / SDF_SCALE * fontScale
+      const h = glyph.rectH / SDF_SCALE * fontScale
+      return {
+        texture: glyph.texture,
+        uvMin: glyph.uvMin,
+        uvMax: glyph.uvMax,
+        cx: (left + w / 2 - centerX) * pr,
+        cy: (centerY - (top + h / 2)) * pr,
+        w: w * pr,
+        h: h * pr,
+        sdfRadius,
+        smoothing,
+        isMsdf: glyph.isMsdf,
+        msdfUnitRange: glyph.msdfUnitRange
+      }
+    })
+
+    return { quads, contentW, contentH }
+  }
+
+  dispose() {
+    this.fallbackUnsubscribe?.()
+    this.fontAtlases.forEach((atlas) => atlas.dispose())
+    this.fontAtlases.clear()
+    this.ownMsdfAtlases.clear()
+    this.atlasChangeListeners.clear()
+  }
+
+  private getFontAtlas(font: string, fontWeight: FontWeight): FontGlyphAtlas {
+    const key = `${fontWeight}|${font}`
+    let atlas = this.fontAtlases.get(key)
+    if (!atlas) {
+      atlas = new FontGlyphAtlas(font, fontWeight, this.getEffectiveMsdfAtlas(key))
+      this.fontAtlases.set(key, atlas)
+    }
+    return atlas
+  }
+}
+
+const defaultFontRegistry = new FontRegistry()
+
+export function createInstanceFontRegistry(): FontRegistry {
+  return new FontRegistry(defaultFontRegistry)
+}
 
 /**
  * 监听某字体 atlas 的加载/卸载，返回取消订阅函数。
  * 用于在预加载 MSDF atlas 完成后，重建已渲染的文字标签。
  */
 export function onFontAtlasChange(listener: AtlasChangeListener): () => void {
-  atlasChangeListeners.add(listener)
-  return () => {
-    atlasChangeListeners.delete(listener)
-  }
-}
-
-function notifyFontAtlasChange(font: string, fontWeight: FontWeight) {
-  atlasChangeListeners.forEach((listener) => listener(font, fontWeight))
+  return defaultFontRegistry.onAtlasChange(listener)
 }
 
 /**
@@ -361,17 +478,7 @@ function notifyFontAtlasChange(font: string, fontWeight: FontWeight) {
  * @param atlas - MSDF atlas（null 表示清除，回退到 TinySDF）
  */
 export function setMsdfAtlasForFont(font: string, fontWeight: FontWeight, atlas: MsdfAtlas | null) {
-  const key = `${fontWeight}|${font}`
-  if (atlas) {
-    pendingMsdfAtlases.set(key, atlas)
-  } else {
-    pendingMsdfAtlases.delete(key)
-  }
-  const fontAtlas = fontAtlases.get(key)
-  if (fontAtlas) {
-    fontAtlas.setMsdfAtlas(atlas)
-  }
-  notifyFontAtlasChange(font, fontWeight)
+  defaultFontRegistry.setMsdfAtlas(font, fontWeight, atlas)
 }
 
 /**
@@ -390,71 +497,15 @@ export async function preloadFontMsdfAtlas(
   fontWeight: FontWeight,
   basePath: string
 ): Promise<MsdfAtlas> {
-  const atlas = await loadMsdfAtlas(basePath)
-  setMsdfAtlasForFont(font, fontWeight, atlas)
-  return atlas
+  return defaultFontRegistry.preloadMsdfAtlas(font, fontWeight, basePath)
 }
 
 export function createGlyphTextRun(config: GlyphTextConfig, pixelRatio: number): GlyphTextRun {
-  const { fontScale, sdfRadius, smoothing } = computeGlyphSdfUniforms(config.fontSize, pixelRatio)
-  const atlas = getFontAtlas(config.font, config.fontWeight)
-  const lines = shapeLines(config, atlas, fontScale)
-  const lineHeight = config.fontSize * config.lineHeight
-  const positioned: PositionedGlyph[] = []
-
-  let contentW = 0
-  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
-    const line = lines[lineIndex]
-    let x = 0
-    for (const glyph of line.glyphs) {
-      positioned.push({ glyph, x, lineTop: lineIndex * lineHeight })
-      x += glyph.metrics.advance * fontScale
-    }
-    contentW = Math.max(contentW, line.width)
-  }
-  const contentH = Math.max(lineHeight, lines.length * lineHeight)
-  const centerX = contentW / 2
-  const centerY = contentH / 2
-  const pr = Math.max(0.01, pixelRatio)
-
-  const quads = positioned.map(({ glyph, x, lineTop }) => {
-    const rectBuffer = glyph.buffer
-    const left = x + (glyph.metrics.left - rectBuffer) * fontScale
-    const top = lineTop + config.fontSize - (glyph.metrics.top + rectBuffer) * fontScale
-    const w = glyph.rectW / SDF_SCALE * fontScale
-    const h = glyph.rectH / SDF_SCALE * fontScale
-    return {
-      texture: glyph.texture,
-      uvMin: glyph.uvMin,
-      uvMax: glyph.uvMax,
-      cx: (left + w / 2 - centerX) * pr,
-      cy: (centerY - (top + h / 2)) * pr,
-      w: w * pr,
-      h: h * pr,
-      sdfRadius,
-      smoothing,
-      isMsdf: glyph.isMsdf,
-      msdfUnitRange: glyph.msdfUnitRange
-    }
-  })
-
-  return { quads, contentW, contentH }
+  return defaultFontRegistry.createGlyphTextRun(config, pixelRatio)
 }
 
 export function disposeGlyphAtlases() {
-  fontAtlases.forEach((atlas) => atlas.dispose())
-  fontAtlases.clear()
-  pendingMsdfAtlases.clear()
-}
-
-function getFontAtlas(font: string, fontWeight: FontWeight): FontGlyphAtlas {
-  const key = `${fontWeight}|${font}`
-  let atlas = fontAtlases.get(key)
-  if (!atlas) {
-    atlas = new FontGlyphAtlas(font, fontWeight)
-    fontAtlases.set(key, atlas)
-  }
-  return atlas
+  defaultFontRegistry.dispose()
 }
 
 function shapeLines(config: GlyphTextConfig, atlas: FontGlyphAtlas, fontScale: number): Array<{

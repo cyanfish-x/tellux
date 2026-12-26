@@ -27,11 +27,33 @@ export const telluxConfig: TelluxConfig = {
   baseUrl: ''
 }
 
-export function getTelluxAssetUrl(assetName: TelluxAssetName): string {
-  const baseUrl = telluxConfig.baseUrl.trim()
+export interface ResourceResolver {
+  readonly baseUrl: string
+  readonly dracoDecoderPath: string
+  resolveAssetUrl(assetName: TelluxAssetName): string
+}
+
+function resolveAssetUrlFromBaseUrl(baseUrl: string, assetName: TelluxAssetName): string {
   if (baseUrl.length === 0) return telluxAssetUrls[assetName]
 
   const fileName = telluxAssetFileNames[assetName]
   const separator = baseUrl.endsWith('/') ? '' : '/'
   return `${baseUrl}${separator}${fileName}`
+}
+
+export function createResourceResolver(options?: {
+  baseUrl?: string
+  dracoDecoderPath?: string
+}): ResourceResolver {
+  const baseUrl = (options?.baseUrl ?? telluxConfig.baseUrl).trim()
+  const dracoDecoderPath = options?.dracoDecoderPath ?? '/draco/'
+  return {
+    baseUrl,
+    dracoDecoderPath,
+    resolveAssetUrl: (assetName) => resolveAssetUrlFromBaseUrl(baseUrl, assetName)
+  }
+}
+
+export function getTelluxAssetUrl(assetName: TelluxAssetName): string {
+  return resolveAssetUrlFromBaseUrl(telluxConfig.baseUrl.trim(), assetName)
 }

@@ -3,6 +3,8 @@ import type { EntityOptions, LonLatHeightLike } from '../types'
 import { Entity, getEntityPickGraphics } from './Entity'
 import type { EllipsoidLike, GroundClampContext } from './groundClamp'
 import { resolveColor, type ResolveColor } from './invertToneMapping'
+import type { FontRegistry } from './GlyphAtlas'
+import type { SymbolIconCache } from './SymbolGraphic'
 
 export interface EntityManagerOptions {
   scene: THREE.Scene
@@ -19,6 +21,8 @@ export interface EntityManagerOptions {
    * Entity color resolver for the current Viewer. Defaults to AgX / exposure 1.
    */
   resolveColor?: ResolveColor
+  fontRegistry?: FontRegistry
+  iconCache?: SymbolIconCache
 }
 
 export function syncEntityManagerResolution(
@@ -83,7 +87,9 @@ export class EntityManager {
       ellipsoid: this.options.ellipsoid,
       groundClamp: this.options.groundClamp,
       pixelRatio: this.options.pixelRatio,
-      resolveColor: this.options.resolveColor ?? resolveColor
+      resolveColor: this.options.resolveColor ?? resolveColor,
+      fontRegistry: this.options.fontRegistry,
+      iconCache: this.options.iconCache
     })
     this.entities.set(id, entity)
     this.entitiesRoot.add(entity.object3D)

@@ -17,6 +17,7 @@ import {
   getSunDirectionECEF
 } from '@takram/three-atmosphere'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import type { TelluxAssetName } from '../assets'
 import { getTelluxAssetUrl } from '../config'
 import { disposeObject } from '../models/disposeObject'
 import { AtmosphereTextureLoader } from './AtmosphereTextureLoader'
@@ -119,6 +120,7 @@ export class AtmosphereManager {
   private readonly materialEnvironmentGenerator: THREE.PMREMGenerator
   private readonly materialEnvironmentTarget: THREE.WebGLRenderTarget
   private readonly materialEnvironment: THREE.Texture
+  private readonly defaultLightingMaskTexture: THREE.DataTexture
   private readonly textureLoader = new AtmosphereTextureLoader()
   private readonly inertialToECEFMatrix = new THREE.Matrix4()
   private readonly baseSolarIrradiance = new THREE.Vector3()
@@ -158,11 +160,18 @@ export class AtmosphereManager {
   constructor(
     renderer: THREE.WebGLRenderer,
     private readonly camera: THREE.PerspectiveCamera,
-    private readonly onCompositionChange: () => void
+    private readonly onCompositionChange: () => void,
+    private readonly resolveAssetUrl: (assetName: TelluxAssetName) => string = getTelluxAssetUrl
   ) {
+    this.defaultLightingMaskTexture = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
+    this.defaultLightingMaskTexture.needsUpdate = true
     this.aerialPerspectiveEffect = new AerialPerspectiveEffect(this.camera)
     this.aerialPerspectiveEffect.sky = true
-    patchAerialPerspectiveShader(this.aerialPerspectiveEffect, this.nightColor)
+    patchAerialPerspectiveShader(
+      this.aerialPerspectiveEffect,
+      this.nightColor,
+      this.defaultLightingMaskTexture
+    )
     this.captureAtmosphereDefaults()
 
     this.starsMaterial = new StarsMaterial()
@@ -403,8 +412,8 @@ export class AtmosphereManager {
       this.skyLightSource.irradianceTexture = textures.irradianceTexture
 
       this.atmosphereTexturesReady = true
-      this.loadStarsData(getTelluxAssetUrl('stars'))
-      this.loadSTBNTexture(getTelluxAssetUrl('stbn'))
+      this.loadStarsData(this.resolveAssetUrl('stars'))
+      this.loadSTBNTexture(this.resolveAssetUrl('stbn'))
       if (this.cloudsEnabled) this.loadCloudTextures()
     } catch (error) {
       this.textureLoader.warnLoadFailure('precomputed atmosphere textures', error)
@@ -421,18 +430,18 @@ export class AtmosphereManager {
     }
 
     request('localWeather', () =>
-      this.textureLoader.loadCloudTexture(getTelluxAssetUrl('localWeather'), (texture) => {
+      this.textureLoader.loadCloudTexture(this.resolveAssetUrl('localWeather'), (texture) => {
         this.cloudsEffect.localWeatherTexture = texture
       })
     )
     request('turbulence', () =>
-      this.textureLoader.loadCloudTexture(getTelluxAssetUrl('turbulence'), (texture) => {
+      this.textureLoader.loadCloudTexture(this.resolveAssetUrl('turbulence'), (texture) => {
         this.cloudsEffect.turbulenceTexture = texture
       })
     )
     request('shape', () =>
       this.textureLoader.loadData3DTexture(
-        getTelluxAssetUrl('shape'),
+        this.resolveAssetUrl('shape'),
         CLOUD_SHAPE_TEXTURE_SIZE,
         (texture) => {
           this.cloudsEffect.shapeTexture = texture
@@ -441,7 +450,7 @@ export class AtmosphereManager {
     )
     request('shapeDetail', () =>
       this.textureLoader.loadData3DTexture(
-        getTelluxAssetUrl('shapeDetail'),
+        this.resolveAssetUrl('shapeDetail'),
         CLOUD_SHAPE_DETAIL_TEXTURE_SIZE,
         (texture) => {
           this.cloudsEffect.shapeDetailTexture = texture
@@ -463,6 +472,7 @@ export class AtmosphereManager {
     this.texturesGenerator.dispose({ textures: true })
     this.materialEnvironmentTarget.dispose()
     this.materialEnvironmentGenerator.dispose()
+    this.defaultLightingMaskTexture.dispose()
   }
 
   private applyLightingMode(mode: AtmosphereLightingMode, sunLight: boolean, skyLight: boolean) {

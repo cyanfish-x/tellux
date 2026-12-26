@@ -3,7 +3,13 @@ import type { ColorInput, IconOptions, SymbolAnchor, SymbolOptions, SymbolTextRe
 import { resolveDisplayColor } from './invertToneMapping'
 import { AnchorQuadGraphic } from './AnchorQuadGraphic'
 import { generateSDF, sampleRoundedRectAlpha, sampleSdfAlpha } from './sdf'
-import { createGlyphTextRun, onFontAtlasChange, type GlyphTextConfig, type GlyphTextRun } from './GlyphAtlas'
+import {
+  createGlyphTextRun,
+  onFontAtlasChange,
+  type FontRegistry,
+  type GlyphTextConfig,
+  type GlyphTextRun
+} from './GlyphAtlas'
 
 /** 图标 SDF 的源距离场半径（源像素）。Icon SDF source radius (source px). */
 const ICON_SPREAD = 16
@@ -26,15 +32,21 @@ interface IconTexture {
   sdfCanvas: HTMLCanvasElement | null
 }
 
-interface IconCacheEntry {
+export interface IconCacheEntry {
   texture: IconTexture
   naturalWidth: number
   naturalHeight: number
   refCount: number
 }
 
+export type SymbolIconCache = Map<string, IconCacheEntry>
+
+export function createSymbolIconCache(): SymbolIconCache {
+  return new Map<string, IconCacheEntry>()
+}
+
 /** URL+模式 → 共享图标纹理，多实体同 URL 复用同一张纹理（引用计数释放）。Shared icon texture by URL+mode. */
-const iconCache = new Map<string, IconCacheEntry>()
+const defaultIconCache = createSymbolIconCache()
 
 interface Size2 {
   w: number
@@ -64,6 +76,8 @@ interface SymbolGraphicOptions {
   position: THREE.Vector3
   options: SymbolOptions
   pixelRatio: number
+  fontRegistry?: FontRegistry
+  iconCache?: SymbolIconCache
 }
 
 /**
@@ -124,10 +138,14 @@ export class SymbolGraphic {
   }
   private disposed = false
   private pickRects: PickRect[] = []
+  private readonly fontRegistry: FontRegistry | null
+  private readonly iconCache: SymbolIconCache
   /** atlas 变化时重建文字的取消订阅函数 */
   private readonly atlasChangeUnsubscribe: (() => void) | null = null
 
-  constructor({ position, options, pixelRatio }: SymbolGraphicOptions) {
+  constructor({ position, options, pixelRatio, fontRegistry, iconCache }: SymbolGraphicOptions) {
+    this.fontRegistry = fontRegistry ?? null
+    this.iconCache = iconCache ?? defaultIconCache
     this.position = position.clone()
     this.pixelRatio = pixelRatio
     this.rotation = options.rotation ?? 0
@@ -192,7 +210,11 @@ export class SymbolGraphic {
       this.rebuildTextGlyphs()
       // 预加载 MSDF atlas 通常晚于 symbol 创建（异步 fetch）。监听 atlas 变化，
       // 在对应字体的 atlas 加载完成后自动重建文字，让已显示的标签切到 MSDF。
-      this.atlasChangeUnsubscribe = onFontAtlasChange((font, fontWeight) => {
+      const subscribeAtlasChange = this.fontRegistry
+        ? (listener: (font: string, fontWeight: GlyphTextConfig['fontWeight']) => void) =>
+            this.fontRegistry!.onAtlasChange(listener)
+        : onFontAtlasChange
+      this.atlasChangeUnsubscribe = subscribeAtlasChange((font, fontWeight) => {
         if (this.disposed) return
         if (font === this.textConfig.font && fontWeight === this.textConfig.fontWeight) {
           this.rebuildTextGlyphs()
@@ -341,12 +363,12 @@ export class SymbolGraphic {
     this.disposed = true
     this.atlasChangeUnsubscribe?.()
     if (this.iconCacheKey) {
-      const entry = iconCache.get(this.iconCacheKey)
+      const entry = this.iconCache.get(this.iconCacheKey)
       if (entry) {
         entry.refCount -= 1
         if (entry.refCount <= 0) {
           entry.texture.texture.dispose()
-          iconCache.delete(this.iconCacheKey)
+          this.iconCache.delete(this.iconCacheKey)
         }
       }
     } else if (this.iconTexture && this.iconOwnsTexture) {
@@ -393,7 +415,7 @@ export class SymbolGraphic {
       // 缓存键带上模式，避免同 URL 不同 colorize 复用错纹理类型。
       // Key includes the mode so the same URL with different colorize doesn't share.
       const key = `${url}|${this.iconColorize ? 'sdf' : 'raw'}`
-      const cached = iconCache.get(key)
+      const cached = this.iconCache.get(key)
       if (cached) {
         cached.refCount += 1
         this.iconCacheKey = key
@@ -404,7 +426,7 @@ export class SymbolGraphic {
         this.applyIconTexture()
         return
       }
-      iconCache.set(key, {
+      this.iconCache.set(key, {
         texture,
         naturalWidth: natW,
         naturalHeight: natH,
@@ -436,7 +458,9 @@ export class SymbolGraphic {
   private rebuildTextGlyphs() {
     if (!this.textEnabled) return
     this.clearTextQuads()
-    const run = createGlyphTextRun(this.textConfig, this.pixelRatio)
+    const run = this.fontRegistry
+      ? this.fontRegistry.createGlyphTextRun(this.textConfig, this.pixelRatio)
+      : createGlyphTextRun(this.textConfig, this.pixelRatio)
     this.textGlyphRun = run
     this.textContent = { w: run.contentW, h: run.contentH }
     for (const glyph of run.quads) {

@@ -6,10 +6,12 @@ import { Camera } from './Camera'
 import { Clock, type ClockChangeEvent } from './Clock'
 import { EntityManager, syncEntityManagerResolution } from './entities/EntityManager'
 import { EntityRenderManager } from './entities/EntityRenderManager'
+import { createInstanceFontRegistry, type FontRegistry } from './entities/GlyphAtlas'
+import { createSymbolIconCache, type SymbolIconCache } from './entities/SymbolGraphic'
 import { SymbolOcclusionPass } from './entities/SymbolOcclusionPass'
 import { ToneMappingColorResolver } from './entities/invertToneMapping'
 import { CAMERA_FRAME, DEG2RAD } from './constants'
-import { telluxConfig } from './config'
+import { createResourceResolver, telluxConfig, type ResourceResolver } from './config'
 import { isLonLatPointList, readLonLatHeight } from './lonlat'
 import { TargetFlightController } from './controls/TargetFlightController'
 import { TelluxGlobeControls } from './controls/TelluxGlobeControls'
@@ -455,6 +457,9 @@ export class Viewer {
 
   private readonly threeCamera: THREE.PerspectiveCamera
   private readonly rendererAdapter: TelluxRendererAdapter
+  private readonly resourceResolver: ResourceResolver
+  private readonly fontRegistry: FontRegistry
+  private readonly symbolIconCache: SymbolIconCache
   private readonly dracoLoader: DRACOLoader
   private readonly transparentOverlayTexture: THREE.CanvasTexture
   private readonly cameraCartographicScratch = { lat: 0, lon: 0, height: 0, azimuth: 0, elevation: 0, roll: 0 }
@@ -522,6 +527,10 @@ export class Viewer {
 
     try {
       this.container = resolvedContainer
+      this.resourceResolver = createResourceResolver({ dracoDecoderPath: options.dracoDecoderPath })
+      this.fontRegistry = createInstanceFontRegistry()
+      constructionScope.defer(() => this.fontRegistry.dispose())
+      this.symbolIconCache = createSymbolIconCache()
       this.currentResolutionScale = resolveViewerResolutionScale(options)
       const sceneOptions = resolveViewerSceneOptions(options.scene)
       const postProcessOptions = resolveViewerPostProcessOptions(options.postProcess)
@@ -649,7 +658,7 @@ export class Viewer {
 
       this.dracoLoader = new DRACOLoader()
       constructionScope.defer(() => this.dracoLoader.dispose())
-      this.dracoLoader.setDecoderPath(options.dracoDecoderPath ?? '/draco/')
+      this.dracoLoader.setDecoderPath(this.resourceResolver.dracoDecoderPath)
       this.gltfLoader = new GLTFLoader()
       this.gltfLoader.setDRACOLoader(this.dracoLoader)
 
@@ -708,7 +717,9 @@ export class Viewer {
           ? { root: this.groundClampPass.root, uniforms: this.groundClampPass.sharedUniforms }
           : null,
         pixelRatio: () => this.currentResolutionScale,
-        resolveColor: this.colorResolver.resolveColor
+        resolveColor: this.colorResolver.resolveColor,
+        fontRegistry: this.fontRegistry,
+        iconCache: this.symbolIconCache
       })
       constructionScope.defer(() => this.entitiesManager.dispose())
       this.entityRenderManager = new EntityRenderManager({
@@ -1201,6 +1212,7 @@ export class Viewer {
     this.entityRenderManager.dispose()
     this.symbolOcclusionPass?.dispose()
     this.entitiesManager.dispose()
+    this.fontRegistry.dispose()
     this.groundClampPass?.dispose()
     this.widgets.dispose()
     disposeTerrain(this.terrain)
@@ -1345,7 +1357,12 @@ export class Viewer {
 
   private createAtmosphereManager(onWebGLCompositionChange: () => void): ViewerAtmosphereManager | null {
     if (this.rendererAdapter.supportsWebGLEffects) {
-      return new AtmosphereManager(this.renderer.raw as TelluxWebGLRenderer, this.threeCamera, onWebGLCompositionChange)
+      return new AtmosphereManager(
+        this.renderer.raw as TelluxWebGLRenderer,
+        this.threeCamera,
+        onWebGLCompositionChange,
+        this.resourceResolver.resolveAssetUrl
+      )
     }
 
     if (this.renderer.type === 'webgpu') {
@@ -1356,7 +1373,8 @@ export class Viewer {
         this.webgpuPostProcessing,
         this.renderer.raw as TelluxWebGPURenderer,
         this.scene.raw,
-        this.threeCamera
+        this.threeCamera,
+        this.resourceResolver.resolveAssetUrl
       )
     }
 
