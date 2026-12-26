@@ -19,7 +19,7 @@ import {
 
 type GeneratedSurfacePluginConstructor = new (options?: {
   overlay?: ImageOverlay | null
-  shape?: 'ellipsoid' | 'planar'
+  projection?: 'ellipsoid' | 'source' | string
   applyOverlayTexture?: boolean
 }) => object
 
@@ -75,9 +75,9 @@ export class SurfaceTilesetFactory {
 
     tileset.registerPlugin(generatedSurfaceOverlay ? new GeneratedSurfacePlugin({
       overlay: generatedSurfaceOverlay,
-      shape: 'ellipsoid',
+      projection: 'ellipsoid',
       applyOverlayTexture: this.options.useDirectOverlayTexture
-    }) : new GeneratedSurfacePlugin({ shape: 'ellipsoid' }))
+    }) : new GeneratedSurfacePlugin({ projection: 'ellipsoid' }))
     tileset.registerPlugin(imageryContext.plugin)
     tileset.registerPlugin(new OverlayDayNightPlugin(
       this.options.overlayDayNightParams ?? createOverlayDayNightParams()

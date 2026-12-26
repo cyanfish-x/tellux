@@ -51,7 +51,6 @@ type SplittingPlugin = ImageOverlayPlugin & {
   dispose(): void
   fetchData(url: string, options?: unknown): ArrayBuffer | undefined
   parseToMesh(buffer: ArrayBuffer, tile: TileLike, extension: string, url: string): THREE.Object3D | undefined
-  calculateBytesUsed(tile: TileLike): number
   getAttributions(target: unknown[]): void
   resetFailedOverlays(): void
   getTexture(tile: TileLike): THREE.Texture | null
@@ -241,10 +240,6 @@ export class WebGPUTerrainOverlayPlugin {
 
   parseToMesh(buffer: ArrayBuffer, tile: TileLike, extension: string, url: string) {
     return this.splittingPlugin.parseToMesh(buffer, tile, extension, url)
-  }
-
-  calculateBytesUsed(tile: TileLike) {
-    return this.splittingPlugin.calculateBytesUsed(tile)
   }
 
   getAttributions(target: unknown[]) {
