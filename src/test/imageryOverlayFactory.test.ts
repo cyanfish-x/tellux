@@ -289,3 +289,104 @@ describe('ImageryOverlayFactory XYZ overlays', () => {
     expect(() => overlay.imageSource.release(1, 2, 3)).toThrow(unexpectedError)
   })
 })
+
+describe('ImageryOverlayFactory MVT overlays', () => {
+  type PatchedMVTOverlay = {
+    imageSource: {
+      _contentCache: {
+        fetchData: (url: string, options?: RequestInit) => Promise<Response>
+        fetchItem: (tokens: [number, number, number], signal?: AbortSignal) => Promise<unknown>
+      }
+      _canvasRenderer: {
+        tileExtent: number
+        setStyle: (style: unknown) => void
+        _renderPoints: (geometry: unknown) => void
+      }
+      _renderVectorTile: (vectorTile: unknown) => void
+    }
+  }
+
+  it('treats 204 and 404 sparse MVT responses as empty tiles while rejecting server errors', async () => {
+    const factory = createFactory()
+    const overlay = factory.createOverlay({
+      type: 'mvt',
+      url: 'https://example.test/mvt/{z}/{x}/{y}.pbf'
+    }) as unknown as PatchedMVTOverlay
+
+    expect(overlay).not.toBeNull()
+    const contentCache = overlay.imageSource._contentCache
+
+    contentCache.fetchData = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await expect(contentCache.fetchItem([1, 2, 3])).resolves.toBeNull()
+
+    contentCache.fetchData = vi.fn().mockResolvedValueOnce(
+      new Response('<html>404 Not Found</html>', {
+        status: 404,
+        headers: { 'Content-Type': 'text/html' }
+      })
+    )
+    await expect(contentCache.fetchItem([1, 2, 3])).resolves.toBeNull()
+
+    contentCache.fetchData = vi.fn().mockResolvedValueOnce(
+      new Response('Internal Server Error', { status: 500 })
+    )
+    await expect(contentCache.fetchItem([1, 2, 3])).rejects.toThrow(/HTTP 500/)
+  })
+
+  it('applies each MVT layer extent dynamically during rendering and restores the default extent', () => {
+    const factory = createFactory()
+    const overlay = factory.createOverlay(
+      {
+        type: 'mvt',
+        url: 'https://example.test/mvt/{z}/{x}/{y}.pbf'
+      },
+      {
+        getStyle: (layerName: string) => ({
+          fill: '#ffffff',
+          order: layerName === 'roads' ? 1 : 2
+        })
+      }
+    ) as unknown as PatchedMVTOverlay
+
+    const renderer = overlay.imageSource._canvasRenderer
+    const recordedCalls: Array<{ extent: number; coords: unknown }> = []
+    vi.spyOn(renderer, 'setStyle').mockImplementation(() => {})
+    vi.spyOn(renderer, '_renderPoints').mockImplementation((geometry) => {
+      recordedCalls.push({ extent: renderer.tileExtent, coords: geometry })
+    })
+
+    const makePointLayer = (extent: number | undefined, coord: number) => ({
+      extent,
+      length: 1,
+      feature: () => ({
+        type: 1,
+        properties: { kind: 'poi' },
+        loadGeometry: () => [[{ x: coord, y: coord }]]
+      })
+    })
+
+    // Mixed-extent tile: 'buildings' (order 2, extent 1024) and 'roads' (order 1, extent 512).
+    overlay.imageSource._renderVectorTile({
+      layers: {
+        buildings: makePointLayer(1024, 512),
+        roads: makePointLayer(512, 256)
+      }
+    })
+
+    expect(recordedCalls).toEqual([
+      { extent: 512, coords: [[{ x: 256, y: 256 }]] },
+      { extent: 1024, coords: [[{ x: 512, y: 512 }]] }
+    ])
+    expect(renderer.tileExtent).toBe(4096)
+
+    // Uniform non-4096 tile extent fast path.
+    recordedCalls.length = 0
+    overlay.imageSource._renderVectorTile({
+      layers: {
+        parcels: makePointLayer(2048, 1024)
+      }
+    })
+    expect(recordedCalls).toEqual([{ extent: 2048, coords: [[{ x: 1024, y: 1024 }]] }])
+    expect(renderer.tileExtent).toBe(4096)
+  })
+})
