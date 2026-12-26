@@ -153,7 +153,7 @@ const viewer = new tellux.Viewer(container, {
     tileLoading: {
       errorTarget: 1,            // 地形瓦片目标屏幕空间误差，越小越精细，默认 1
       imageryResolution: 256,    // 每个地形瓦片合成影像纹理的画布分辨率，默认 256
-      enableTileSplitting: false // 是否拆分地形瓦片以贴合影像边界，默认 false
+      enableTileSplitting: true  // 是否拆分地形瓦片以贴合影像边界，默认 true
     }
   },
 

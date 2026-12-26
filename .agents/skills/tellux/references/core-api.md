@@ -284,7 +284,7 @@ viewer.terrain.clear()
 | --- | --- | --- |
 | `errorTarget` | 1 | 屏幕空间误差，越小越精细、越耗资源 |
 | `imageryResolution` | 256 | 地形瓦片合成影像纹理的画布分辨率 |
-| `enableTileSplitting` | false | 拆分地形瓦片贴合影像边界，提升清晰度 |
+| `enableTileSplitting` | true | 拆分地形瓦片贴合影像边界，提升清晰度 |
 
 ## 3D Tiles
 
