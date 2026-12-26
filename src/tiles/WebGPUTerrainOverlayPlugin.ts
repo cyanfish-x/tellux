@@ -75,9 +75,6 @@ class WebGPUTerrainOverlaySplittingPlugin extends ImageOverlayPlugin {
 
   _updateLayers(tile: TileLike) {
     const internals = this as unknown as {
-      tiles?: {
-        recalculateBytesUsed(tile: TileLike): void
-      } | null
       overlays: ImageOverlay[]
       overlayInfo: Map<ImageOverlay, {
         order: number
@@ -88,7 +85,6 @@ class WebGPUTerrainOverlaySplittingPlugin extends ImageOverlayPlugin {
       }>
     }
     const { overlays, overlayInfo } = internals
-    internals.tiles?.recalculateBytesUsed(tile)
 
     const overlay = overlays.find((item) => item.opacity !== 0)
     if (!overlay) {
