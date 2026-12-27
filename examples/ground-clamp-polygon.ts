@@ -25,6 +25,7 @@ const REFERENCE_HEIGHT = 2200
 const REFERENCE_OFFSET_LON = 0.06
 
 const viewer = new tellux.Viewer(container, {
+  clock: { currentTime: "2026-03-20T19:00:00Z", shouldAnimate: false },
   terrain: exampleMapServiceConfig.createTerrainOptions(),
   overlays: exampleMapServiceConfig.createOverlays(),
   camera: {

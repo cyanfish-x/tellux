@@ -5,6 +5,7 @@ import { exampleMapServiceConfig } from "./shared"
 bootExampleI18n()
 
 const viewer = new tellux.Viewer("viewer", {
+  clock: { currentTime: "2026-03-20T17:00:00Z", shouldAnimate: false },
   terrain: exampleMapServiceConfig.createTerrainOptions(),
   overlays: exampleMapServiceConfig.createOverlays(),
   camera: {

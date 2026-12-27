@@ -28,15 +28,12 @@ if (!(container instanceof HTMLElement)) {
 void main().catch((error) => console.error(error))
 
 async function main() {
-  const initialClockTime = new Date()
-  initialClockTime.setHours(18, 32, 0, 0)
-
   const viewer = await tellux.Viewer.create(container, {
     renderer: {
       type: "webgpu",
     },
     clock: {
-      currentTime: initialClockTime,
+      currentTime: "2026-03-20T10:32:00Z",
     },
     terrain: exampleMapServiceConfig.createTerrainOptions(),
     overlays: exampleMapServiceConfig.createOverlays(),

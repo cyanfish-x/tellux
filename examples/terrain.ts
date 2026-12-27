@@ -29,12 +29,9 @@ if (!(container instanceof HTMLElement)) {
 }
 
 const defaultTerrain = exampleMapServiceConfig.createTerrainOptions()
-const initialClockTime = new Date()
-initialClockTime.setUTCHours(11, 0, 0, 0)
-
 const viewer = new tellux.Viewer(container, {
   clock: {
-    currentTime: initialClockTime,
+    currentTime: "2026-03-20T05:00:00Z",
   },
   terrain: defaultTerrain,
   overlays: exampleMapServiceConfig.createOverlays(),

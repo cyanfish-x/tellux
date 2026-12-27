@@ -6,6 +6,7 @@ bootExampleI18n()
 
 async function main() {
   const viewer = await tellux.Viewer.create("viewer", {
+    clock: { currentTime: "2026-03-20T17:00:00Z", shouldAnimate: false },
     renderer: {
       type: "webgpu",
     },

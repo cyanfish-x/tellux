@@ -49,6 +49,7 @@ if (!(container instanceof HTMLElement)) {
 }
 
 const viewer = new tellux.Viewer(container, {
+  clock: { currentTime: "2026-03-20T05:00:00Z", shouldAnimate: false },
   terrain: exampleMapServiceConfig.createTerrainOptions(),
   overlays: exampleMapServiceConfig.createOverlays(),
   camera: {

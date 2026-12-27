@@ -102,6 +102,8 @@ useEffect(() => {
 
 ## 产出代码的规范
 
+- 普通示例按初始镜头所在地选择白天的完整 UTC 日期时间，显式设置 `clock.currentTime`。静态光照设 `shouldAnimate: false`。昼夜、时间轴和特定光照演示保留原有交互与光照意图。
+
 1. **完整可运行**：包含 import、容器准备、Viewer 创建。不要只给"核心片段"让用户自己拼。
 2. **文档与 skill reference 使用占位 URL**（`https://example.com/...`）；可运行示例中的真实服务地址见 `examples/` 源码与环境变量配置。
 3. **配置用领域分组结构**：`scene.atmosphere.lighting.mode` 而不是拍平的 `atmosphereLightingMode`。初始化配置和运行时入口同构（路径一致）。

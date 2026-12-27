@@ -27,12 +27,9 @@ if (!(container instanceof HTMLElement)) {
   throw new Error("Viewer container not found.")
 }
 
-const initialClockTime = new Date()
-initialClockTime.setUTCHours(21, 0, 0, 0)
-
 const viewer = new tellux.Viewer(container, {
   clock: {
-    currentTime: initialClockTime,
+    currentTime: "2026-03-20T03:00:00Z",
   },
   terrain: exampleMapServiceConfig.createTerrainOptions(),
   overlays: exampleMapServiceConfig.createOverlays(),

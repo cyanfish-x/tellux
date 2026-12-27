@@ -36,7 +36,7 @@ npm install @mapbox/vector-tile pbf
 
 - Read the [Getting Started guide](https://tellux.cyanfish.site/docs/guide/getting-started) for Draco decoders, asset paths, and Viewer lifecycle.
 - Explore the [guides](https://tellux.cyanfish.site/docs/guide/viewer) for cameras, interaction, terrain, imagery, 3D Tiles, models, entities, atmosphere, and post-processing.
-- Browse and edit runnable examples in [Sandcastle](https://tellux.cyanfish.site/sandcastle.html).
+- Browse and edit runnable examples in [Sandcastle](https://tellux.cyanfish.site/sandcastle.html). Most feature demos start in daylight at the camera location. Adjust the time with `clock.currentTime`.
 - Consult the [Viewer API](https://tellux.cyanfish.site/docs/api/viewer) and [type reference](https://tellux.cyanfish.site/docs/api/types).
 - Interested in contributing? Read the [Contributing Guide](CONTRIBUTING.en.md), then open an issue or pull request. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 

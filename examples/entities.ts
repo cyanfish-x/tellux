@@ -17,6 +17,7 @@ const FOCUS_LATITUDE = 31.2304
 const SURFACE_OFFSET = 50
 
 const viewer = new tellux.Viewer(container, {
+  clock: { currentTime: "2026-03-20T04:00:00Z", shouldAnimate: false },
   terrain: exampleMapServiceConfig.createTerrainOptions(),
   overlays: exampleMapServiceConfig.createOverlays(),
   camera: {

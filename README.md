@@ -36,7 +36,7 @@ npm install @mapbox/vector-tile pbf
 
 - 查看[快速开始](https://tellux.cyanfish.site/docs/guide/getting-started)，了解 Draco 解码器、资源路径和 Viewer 生命周期。 
 - 阅读[指南](https://tellux.cyanfish.site/docs/guide/viewer)，配置相机、交互、地形、影像、3D Tiles、模型、实体、大气和后处理。 
-- 在 [Sandcastle](https://tellux.cyanfish.site/sandcastle.html) 中浏览并编辑可运行示例。 
+- 在 [Sandcastle](https://tellux.cyanfish.site/sandcastle.html) 中浏览并编辑可运行示例。 普通功能示例预设了镜头所在地的白天时间，可通过 `clock.currentTime` 调整。
 - 查看 [API 参考](https://tellux.cyanfish.site/docs/api/viewer) 与 [类型参考](https://tellux.cyanfish.site/docs/api/types)。 
 - 希望参与开发？请阅读[贡献指南](CONTRIBUTING.md)，然后提交 Issue 或 Pull Request；提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)。
 

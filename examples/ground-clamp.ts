@@ -45,6 +45,7 @@ const REFERENCE_HEIGHT = 2200
 
 
 const viewer = new tellux.Viewer(container, {
+  clock: { currentTime: "2026-03-20T19:00:00Z", shouldAnimate: false },
 
   terrain: exampleMapServiceConfig.createTerrainOptions(),
 

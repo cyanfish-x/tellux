@@ -407,6 +407,7 @@ async function main() {
 ]
 
 const viewer = new tellux.Viewer(container, {
+  clock: { currentTime: "2026-03-20T05:00:00Z", shouldAnimate: false },
   overlays: initialLayers,
   camera: {
     destination: {

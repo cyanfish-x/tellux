@@ -60,6 +60,7 @@ const rockMaterial = new THREE.MeshStandardMaterial({
 const baseViewerOptions = createHismDemoViewerOptions()
 const viewer = new tellux.Viewer(container, {
   ...baseViewerOptions,
+  clock: { currentTime: "2026-03-20T05:00:00Z", shouldAnimate: false },
   hism: { showPickMarker: false },
   highlighter: {
     outline: {
