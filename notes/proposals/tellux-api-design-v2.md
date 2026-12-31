@@ -685,6 +685,8 @@ async function mountPark(container: HTMLElement, label: HTMLElement, loading: HT
 | P8 包与迁移 | 逐符号迁移表、发布 ADR、真实包消费用例 | 安装打包产物，分别从主入口、资产与新增子入口导入、运行并生成消费者声明。失败则不切包入口 |
 | P9 推广前回归 | 公开文档、双语 JSDoc、README、Skill、独立示例与 Sandcastle 同步 | 运行类型检查、单测、发布构建、双后端页面及迁移场景，保留结果。未满足发布条件不推广新契约 |
 
+P7 待验收项 [#25](https://github.com/cyanfish-x/tellux/issues/25) 关注裸球加载参数。候选路径为初始化与运行时同构的 `scene.globe.tileLoading`。验证裸球的 `errorTarget`、`imageryResolution`、`enableTileSplitting` 是否分别作用于瓦片选择、影像合成和虚拟细分。切换到地形时使用地形自身配置，关闭地形、替换主影像和重建裸球后恢复用户配置。双后端分别检查默认值与运行时修改。哪些参数保留待[影像实验](../research/天地图双层影像实验.md)收敛后决定。
+
 ### 原型 A · 同一台设备的三个位置来源
 
 赤道零经度、中纬度、近极区分别建立锚点。使用一根向东 100 米的轴、一根向北 50 米的轴和相距 0.12 米的两个标记。先零姿态，再换航向和非单位缩放。对照 `localToWorld`、`getLocalToWorldMatrix` 和 `getWorldPosition` 的 ECEF 结果，校核逆变换和屏幕位置。记录现有 OBJECT_FRAME 与候选轴向的差别。近极区用确定的经线参考，不能靠目测判断东西。
