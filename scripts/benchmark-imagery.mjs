@@ -42,7 +42,7 @@ try {
     if (item) item.failed = true
   })
   const module = await (await page.request.get(origin + '/terrain.ts')).text()
-  const entry = module.match(/from "([^"]+src\/index.ts)"/)?.[1]
+  const entry = module.match(/from "([^"]+src\/index\.ts(?:\?[^"]*)?)"/)?.[1]
   if (!entry) throw Error('无法解析 Vite 开发入口')
   await page.evaluate(async entry => {
     performance.setResourceTimingBufferSize(5000)
