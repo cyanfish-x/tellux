@@ -12,7 +12,7 @@ Tellux 是一个基于 Three.js 的 ESM TypeScript 库，用于在网页里构�
 当用户在做以下任何一件事时启用：
 
 - 初始化 `tellux.Viewer`、配置场景 / 相机 / 渲染器
-- 加载或切换地形、影像图层（XYZ / WMS / WMTS / MVT / GeoJSON / Cesium Ion）
+- 加载或切换地形、影像图层（XYZ / WMS / WMTS / MVT / GeoJSON / Cesium Ion）。地形上的最高层级 XYZ 影像自动尝试源像素对齐。按服务的实际层级数设置 `levels`（z0 到 z18 填 19）。
 - 加载 3D Tiles 或在经纬度放置 glTF 模型（点云可用 Cesium 形 `pointCloudShading`）
 - 绘制点 / 线 / 面实体，以及屏幕空间图标与文字标注
 - 配置大气、光照模式、体积云、后处理

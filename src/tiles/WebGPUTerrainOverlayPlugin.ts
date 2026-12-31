@@ -1,3 +1,4 @@
+import { TerrainImageryPlugin } from './TerrainImageryPlugin'
 import * as THREE from 'three'
 import { ImageOverlayPlugin, type ImageOverlay } from '3d-tiles-renderer/plugins'
 import type { TilesRenderer } from '3d-tiles-renderer'
@@ -57,7 +58,7 @@ type SplittingPlugin = ImageOverlayPlugin & {
   overlays: ImageOverlay[]
 }
 
-class WebGPUTerrainOverlaySplittingPlugin extends ImageOverlayPlugin {
+class WebGPUTerrainOverlaySplittingPlugin extends TerrainImageryPlugin {
   name = 'TELLUX_WEBGPU_TERRAIN_OVERLAY_SPLITTING_PLUGIN'
   private readonly tileTextures = new WeakMap<TileLike, THREE.Texture>()
 
@@ -72,7 +73,8 @@ class WebGPUTerrainOverlaySplittingPlugin extends ImageOverlayPlugin {
 
   _wrapMaterials() {}
 
-  _updateLayers(tile: TileLike) {
+  override _updateLayers(tile: TileLike) {
+    this.alignTextureCoordinates(tile)
     const internals = this as unknown as {
       overlays: ImageOverlay[]
       overlayInfo: Map<ImageOverlay, {

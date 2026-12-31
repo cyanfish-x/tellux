@@ -104,6 +104,8 @@ await viewer.terrain.whenLoaded()
 
 ### XYZ 影像
 
+启用地形后，XYZ 影像在最高层级会尽量按源像素对齐，减少跨瓦片合成时的细节损失。无需额外配置。请按服务实际提供的层级数设置 `levels`，例如 z0 到 z18 共 19 级。若影像覆盖区域过大或过小，仍使用配置的合成分辨率。
+
 ```ts
 const layer = viewer.overlays.add({
   name: 'World imagery',

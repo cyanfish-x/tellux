@@ -1,3 +1,4 @@
+import { TerrainImageryPlugin } from './TerrainImageryPlugin'
 import * as THREE from 'three'
 import * as TilesRendererPlugins from '3d-tiles-renderer/plugins'
 import {
@@ -128,6 +129,7 @@ type RegionVisibleOverlayInstance = ImageOverlay & {
 }
 
 export type ImageryOverlayContextOptions = {
+  terrain?: boolean
   resolution?: number
   enableTileSplitting?: boolean
 }
@@ -164,7 +166,8 @@ export class ImageryOverlayFactory {
     getLayerOrder: (layer: ImageryLayer) => number,
     options: ImageryOverlayContextOptions = {}
   ): ImageryOverlayContext {
-    const plugin = new ImageOverlayPlugin({
+    const Plugin = options.terrain ? TerrainImageryPlugin : ImageOverlayPlugin
+    const plugin = new Plugin({
       renderer: this.options.renderer as THREE.WebGLRenderer,
       overlays: [],
       resolution: options.resolution,

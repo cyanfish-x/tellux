@@ -59,6 +59,7 @@ export class TerrainTilesetFactory {
   ): TerrainTilesetCreation {
     const tileset = this.createTerrainRenderer(terrain)
     const imageryContext = this.options.imageryOverlayFactory.createContext(layers, getLayerOrder, {
+      terrain: !this.options.useDirectOverlayTexture,
       resolution: terrain.tileLoading?.imageryResolution,
       enableTileSplitting: terrain.tileLoading?.enableTileSplitting
     })
