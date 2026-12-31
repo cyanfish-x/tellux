@@ -118,7 +118,8 @@ try {
     const rows = items.filter(i => i.layer === layer)
     return {
       layer, count: rows.length, bytes: metrics.bytes[layer],
-      firstZ18Ms: elapsed(rows.find(i => i.z === 18)), lastStartMs: elapsed(rows.at(-1)),
+      firstStartMs: elapsed(rows[0]), firstZ18Ms: elapsed(rows.find(i => i.z === 18)),
+      lastStartMs: elapsed(rows.at(-1)),
       failures: rows.filter(i => i.failed || !i.end || i.status !== 200).length
     }
   }))

@@ -10,6 +10,8 @@ Tellux 可以在裸球、Cesium quantized-mesh terrain 或天地图 swdx `elv_c`
 
 ## 天地图 swdx 地形
 
+默认配置下，首批高程请求可以和低层级影像同时开始。相机移动时，低层级影像仍可在高清影像就绪前提供覆盖。
+
 ```ts
 const tiandituToken = import.meta.env.VITE_TIANDITU_TOKEN ?? ''
 

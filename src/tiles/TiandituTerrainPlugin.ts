@@ -17,6 +17,9 @@ const TILE_SPLIT_SOURCE_SCENE = Symbol('TILE_SPLIT_SOURCE_SCENE')
 
 const INITIAL_HEIGHT_RANGE = 1e4
 const DEFAULT_TOP_LEVEL = 5
+// 提前生成的网格随 tileset 保留。即使用户提高 topLevel，也最多保留到第 5 级
+// （含两棵四叉树的根，共 2730 个节点），更深的分支仍随内容加载和回收。
+const MAX_STATIC_GRID_LEVEL = 5
 const DEFAULT_BOTTOM_LEVEL = 12
 const DEFAULT_SUBDOMAINS = ['0', '1', '2', '3', '4', '5', '6', '7']
 const FLAT_TILE_URI = 'tianditu.flat.terrain'
@@ -211,6 +214,18 @@ export class TiandituTerrainPlugin {
     return Promise.resolve(tileset)
   }
 
+  // 平坦层的子网格只依赖行列号。遍历到该节点时就允许选择子块，
+  // 不必等父块几何与叠加影像就绪。真实地形仍等解析后收紧高度包围盒。
+  preprocessNode(tile: { [key: symbol]: unknown; children: object[] }) {
+    if (this.hasStaticChildren(tile)) this.expandChildren(tile)
+  }
+
+  private hasStaticChildren(tile: { [key: symbol]: unknown }) {
+    const level = tile[TILE_LEVEL]
+    return typeof level === 'number' && level >= 0 &&
+      level < Math.min(this.topLevel, MAX_STATIC_GRID_LEVEL, this.bottomLevel - 1)
+  }
+
   parseToMesh(
     buffer: ArrayBuffer,
     tile: {
@@ -256,7 +271,7 @@ export class TiandituTerrainPlugin {
     ).setRegionData(tiles.ellipsoid, ...tile.boundingVolume.region)
 
     tile[TILE_SPLIT_SOURCE_SCENE] = result
-    this.expandChildren(tile)
+    if (!this.hasStaticChildren(tile)) this.expandChildren(tile)
 
     return result
   }
@@ -329,7 +344,7 @@ export class TiandituTerrainPlugin {
 
     delete tile[TILE_SPLIT_SOURCE_SCENE]
 
-    if (TILE_AVAILABLE in tile) {
+    if (TILE_AVAILABLE in tile && !this.hasStaticChildren(tile)) {
       const virtualChildCount = tile.internal.virtualChildCount
       const len = tile.children.length
       const start = len - virtualChildCount
@@ -419,13 +434,12 @@ export class TiandituTerrainPlugin {
   private expandChildren(tile: {
     [key: symbol]: unknown
     children: object[]
-    internal: { virtualChildCount: number }
   }) {
     const level = tile[TILE_LEVEL] as number
     const x = tile[TILE_X] as number
     const y = tile[TILE_Y] as number
 
-    if (level >= this.bottomLevel - 1) {
+    if (tile.children.length !== 0 || level >= this.bottomLevel - 1) {
       return
     }
 
