@@ -15,19 +15,24 @@ export async function verifyPipelineLifecycle(options: { sharedMaterial?: boolea
       const container = document.createElement('div')
       container.style.cssText = 'width:400px;height:300px;display:inline-block'
       document.body.append(container); containers.push(container)
-      const viewer = new Viewer(container, {
+      const viewer = await Viewer.create(container, {
         useDefaultRenderLoop: false,
         clock: { currentTime: new Date('2026-03-20T12:00:00Z'), shouldAnimate: false },
-        camera: { destination: { longitude: 0, latitude: 0, height: 4000 } },
-        scene: { atmosphere: { lighting: { mode: 'light-source' } }, clouds: { show: false } },
-        postProcess: { smaa: { enabled: false }, dithering: { enabled: false } },
+        camera: { position: { longitude: 0, latitude: 0, height: 4000 } },
+        scene: {
+          environment: {
+            lighting: { mode: 'light-source' },
+            clouds: { show: false },
+          },
+        },
+        effects: { antiAliasing: { mode: 'none' }, dithering: { enabled: false } },
       })
       viewers.push(viewer)
       const renderer = viewer.renderer.raw as THREE.WebGLRenderer
       renderer.debug.onShaderError = gl => { errors.push(`viewer ${i}: shader error ${gl.getError()}`) }
       const root = new THREE.Group()
       root.matrixAutoUpdate = false
-      root.matrix.copy(viewer.cartographicToMatrix4({ longitude: 0, latitude: 0, height: 200 }))
+      root.matrix.copy(viewer.coordinates.getLocalToWorldMatrix({ longitude: 0, latitude: 0, height: 200 }))
       const geometry = new THREE.BoxGeometry(450, 1200, 450)
       const material = sharedMaterial ?? new THREE.MeshStandardMaterial({ color: i ? 0xff8844 : 0x22ffff, transparent: true, opacity: 0.65, depthWrite: false })
       if (options.sharedMaterial) sharedMaterial = material
@@ -35,7 +40,7 @@ export async function verifyPipelineLifecycle(options: { sharedMaterial?: boolea
       meshes.push(mesh)
       resources.push(geometry, material)
       viewer.scene.raw.add(root)
-      viewer.flyToTarget({ longitude: 0, latitude: 0, height: 200 }, { offset: { heading: 0, pitch: -3, distance: 4000 }, duration: 0 })
+      void viewer.camera.flyTo({ position: { longitude: 0, latitude: 0, height: 200 }, heading: 0, pitch: -3, duration: 0 })
     }
     const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
     const internals = (v: Viewer) => v as unknown as {
@@ -101,10 +106,10 @@ export async function verifyPipelineLifecycle(options: { sharedMaterial?: boolea
       for (const scale of [1.5, 0.75, 1]) {
         viewer.renderer.resolutionScale = scale
         for (const clouds of [true, false]) {
-          viewer.scene.clouds.show = clouds
+          viewer.scene.environment.clouds.show = clouds
           for(const atmosphere of [false,true]) {
-            viewer.scene.atmosphere.show = atmosphere
-            viewer.postProcess.smaa.enabled = atmosphere
+            viewer.scene.environment.atmosphere.show = atmosphere
+            viewer.effects.antiAliasing.mode = atmosphere ? 'smaa' : 'none'
             for(let i=0;i<3;i++){viewer.render();await frame()}
             results.push({index,scale,clouds,atmosphere,width:renderer.domElement.width,height:renderer.domElement.height,glError:gl.getError()})
           }

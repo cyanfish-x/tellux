@@ -1,10 +1,10 @@
 import * as THREE from "three"
 import { Tree } from "@dgreenheck/ez-tree"
+import type { HismArchetype } from "../../src"
 import {
   createWindSwayLeavesMaterial,
-  type HismArchetype,
   type RTCAutoUniforms,
-} from "../../src"
+} from "../../src/three"
 import { exampleMapServiceConfig } from "../shared"
 
 
@@ -55,29 +55,35 @@ export type HismDemoPresetTemplate = {
 export function createHismDemoViewerOptions(options?: { includeTerrain?: boolean }) {
   const includeTerrain = options?.includeTerrain !== false
   return {
-    terrain: includeTerrain ? exampleMapServiceConfig.createTerrainOptions() : undefined,
-    overlays: exampleMapServiceConfig.createOverlays(),
+    scene: {
+      globe: {
+        terrain: includeTerrain ? exampleMapServiceConfig.createTerrainOptions() : undefined,
+      },
+      overlays: exampleMapServiceConfig.createOverlays(),
+      environment: {
+        atmosphere: {
+          show: true,
+        },
+        lighting: {
+          mode: "light-source" as const,
+          ambient: { intensity: 0.85 },
+        },
+        clouds: { show: false },
+      },
+    },
     camera: {
-      destination: {
+      position: {
         longitude: HISM_DEMO_VIEW_POSE.longitude,
         latitude: HISM_DEMO_VIEW_POSE.latitude,
         height: HISM_DEMO_VIEW_POSE.height,
       },
-      orientation: {
-        heading: HISM_DEMO_VIEW_POSE.heading,
-        pitch: HISM_DEMO_VIEW_POSE.pitch,
-        roll: HISM_DEMO_VIEW_POSE.roll,
-      },
+      heading: HISM_DEMO_VIEW_POSE.heading,
+      pitch: HISM_DEMO_VIEW_POSE.pitch,
+      roll: HISM_DEMO_VIEW_POSE.roll,
     },
-    scene: {
-      atmosphere: {
-        show: true,
-        lighting: { mode: "light-source" as const },
-        fallbackAmbientLight: { intensity: 0.85 },
-      },
-      clouds: { show: false },
+    effects: {
+      exposure: { value: 7 },
     },
-    postProcess: { toneMapping: { exposure: 7 } },
   }
 }
 

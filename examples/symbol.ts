@@ -1,4 +1,4 @@
-import tellux from "../src"
+import { Viewer, preloadFontMsdfAtlas } from "../src"
 import { bootExampleI18n, t } from "./i18n"
 import { exampleMapServiceConfig } from "./shared"
 import { mountLocationReadout } from "./location-readout"
@@ -19,29 +19,33 @@ const FOCUS_LONGITUDE = 121.4737
 const FOCUS_LATITUDE = 31.2304
 const SURFACE_OFFSET = 50
 
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   clock: { currentTime: "2026-03-20T04:00:00Z", shouldAnimate: false },
-  terrain: exampleMapServiceConfig.createTerrainOptions(),
-  overlays: exampleMapServiceConfig.createOverlays(),
+  scene: {
+    globe: {
+      terrain: exampleMapServiceConfig.createTerrainOptions(),
+    },
+    overlays: exampleMapServiceConfig.createOverlays(),
+    environment: {
+      atmosphere: {
+        show: true,
+      },
+      lighting: {
+        mode: "light-source",
+        ambient: { intensity: 0.8 },
+      },
+      clouds: { show: false },
+    },
+  },
   camera: {
-    destination: {
+    position: {
       longitude: 121.4648,
       latitude: 31.2204,
       height: 1180,
     },
-    orientation: {
-      heading: 7.58,
-      pitch: -50.4,
-      roll: 0,
-    },
-  },
-  scene: {
-    atmosphere: {
-      show: true,
-      lighting: { mode: "light-source" },
-      fallbackAmbientLight: { intensity: 0.8 },
-    },
-    clouds: { show: false },
+    heading: 7.58,
+    pitch: -50.4,
+    roll: 0,
   },
 })
 
@@ -54,8 +58,7 @@ const viewer = new tellux.Viewer(container, {
 // Preload the MSDF atlas (Plan C: self-built MSDF + TinySDF fallback). Characters
 // present in the atlas use pre-generated MSDF (best quality, no runtime cost);
 // misses fall back to TinySDF. A failed load silently falls back to TinySDF.
-tellux
-  .preloadFontMsdfAtlas("SimHei", "normal", `${import.meta.env.BASE_URL}fonts/simhei-regular`)
+preloadFontMsdfAtlas("SimHei", "normal", `${import.meta.env.BASE_URL}fonts/simhei-regular`)
   .catch((error) => {
     console.warn("[symbol example] MSDF atlas 不可用，回退到 TinySDF:", error)
   })
@@ -86,7 +89,7 @@ const poiIds: string[] = []
 poiList.forEach(([lon, lat, label, icon], index) => {
   const id = `poi-${index}`
   poiIds.push(id)
-  viewer.entities.add({
+  viewer.scene.entities.add({
     id,
     position: [lon, lat, SURFACE_OFFSET],
     symbol: {
@@ -118,7 +121,7 @@ const labelIds: string[] = []
 labelList.forEach(([lon, lat, label], index) => {
   const id = `label-${index}`
   labelIds.push(id)
-  viewer.entities.add({
+  viewer.scene.entities.add({
     id,
     position: [lon, lat, SURFACE_OFFSET],
     symbol: {
@@ -147,7 +150,7 @@ const iconIds: string[] = []
 iconList.forEach(([lon, lat, icon, scale], index) => {
   const id = `icon-${index}`
   iconIds.push(id)
-  viewer.entities.add({
+  viewer.scene.entities.add({
     id,
     position: [lon, lat, SURFACE_OFFSET],
     symbol: {
@@ -161,7 +164,7 @@ iconList.forEach(([lon, lat, icon, scale], index) => {
 // ----- 4) 多行文字 + 背景框（圆角），演示 maxWidth 换行与背景。-----
 // ----- 4) Multi-line text with a rounded background (maxWidth wrapping). -----
 const multilineId = "multiline"
-viewer.entities.add({
+viewer.scene.entities.add({
   id: multilineId,
   position: [FOCUS_LONGITUDE, FOCUS_LATITUDE - 0.012, SURFACE_OFFSET],
   symbol: {
@@ -185,7 +188,7 @@ viewer.entities.add({
 
 // ----- 5) 与 point 共存：同一实体既有圆点又有 symbol（§4.1）。-----
 // ----- 5) Coexisting point + symbol on one entity (§4.1). -----
-viewer.entities.add({
+viewer.scene.entities.add({
   id: "coexist",
   position: [FOCUS_LONGITUDE - 0.014, FOCUS_LATITUDE + 0.006, SURFACE_OFFSET],
   point: { pixelSize: 10, color: "#34d399", outline: { color: "#0f172a", width: 2 } },
@@ -235,7 +238,7 @@ function getInitialStatus() {
 }
 
 function recolorFirstLabel() {
-  const entity = viewer.entities.getById("label-0")
+  const entity = viewer.scene.entities.get("label-0")
   const text = entity?.symbol?.text
   if (!text) return
   recolorIndex = (recolorIndex + 1) % recolorPalette.length
@@ -253,7 +256,7 @@ function recolorFirstLabel() {
 
 function clearStressSymbols() {
   for (const id of stressIds) {
-    viewer.entities.remove(id)
+    viewer.scene.entities.remove(id)
   }
   stressIds.length = 0
 }
@@ -308,7 +311,7 @@ async function generateStressSymbols() {
         const icon = STRESS_ICONS[i % STRESS_ICONS.length]
         const id = `stress-${i}`
         stressIds.push(id)
-        viewer.entities.add({
+        viewer.scene.entities.add({
           id,
           position: [lon, lat, SURFACE_OFFSET],
           symbol: {
@@ -350,7 +353,7 @@ async function generateStressSymbols() {
           count,
           ms: elapsedMs.toFixed(0),
           rate: (count / (elapsedMs / 1000)).toFixed(0),
-          total: viewer.entities.values.length,
+          total: viewer.scene.entities.list().length,
         }
       )
     )
@@ -376,7 +379,7 @@ panelHandle = setupSymbolPanel({
   generateStressSymbols,
   recolorFirstLabel,
   clearAllSymbols: () => {
-    viewer.entities.removeAll()
+    viewer.scene.entities.removeAll()
     stressIds.length = 0
   },
   getInitialStatus,
@@ -384,12 +387,12 @@ panelHandle = setupSymbolPanel({
 })
 
 viewer.on("click", (event) => {
-  const picked = event.pick?.type === "entity" ? event.pick.entity : null
-  if (!picked) {
+  const hit = viewer.pick(event.screenPosition, { layers: ["entity"] })
+  const entity = hit?.type === "entity" ? hit.target : null
+  if (!entity) {
     panelHandle?.setPickReadout(t({ zh: "未命中实体", en: "No entity hit" }))
     return
   }
-  const { entity } = picked
   const label = (entity.properties.label as string) ?? entity.id
   const kind = (entity.properties.kind as string) ?? "unknown"
   panelHandle?.setPickReadout(

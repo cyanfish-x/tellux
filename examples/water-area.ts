@@ -1,4 +1,4 @@
-import tellux from "../src"
+import { Viewer } from "../src"
 import { bootExampleI18n } from "./i18n"
 import { exampleMapServiceConfig } from "./shared"
 import type { WaterAreaAppearanceOptions } from "./water-area/WaterAreaAppearance"
@@ -46,41 +46,47 @@ async function main() {
     throw new Error("Water-area attributions element not found.")
   }
 
-  const viewer = await tellux.Viewer.create("viewer", {
+  const viewer = await Viewer.create("viewer", {
     renderer: {
-      type: "webgpu",
+      backend: "webgpu",
     },
-    terrain: exampleMapServiceConfig.createTerrainOptions(),
-    overlays: exampleMapServiceConfig.createOverlays(),
+    scene: {
+      globe: {
+        terrain: exampleMapServiceConfig.createTerrainOptions(),
+      },
+      overlays: exampleMapServiceConfig.createOverlays(),
+      environment: {
+        atmosphere: {
+          show: true,
+        },
+        lighting: {
+          mode: "light-source",
+          sun: true,
+          sky: true,
+        },
+        clouds: {
+          show: false,
+        },
+      },
+    },
     camera: {
-      destination: {
+      position: {
         longitude: WATER_AREA_VIEW.longitude,
         latitude: WATER_AREA_VIEW.latitude,
         height: WATER_AREA_VIEW.height,
       },
-      orientation: {
-        heading: WATER_AREA_VIEW.heading,
-        pitch: WATER_AREA_VIEW.pitch,
-        roll: WATER_AREA_VIEW.roll,
-      },
+      heading: WATER_AREA_VIEW.heading,
+      pitch: WATER_AREA_VIEW.pitch,
+      roll: WATER_AREA_VIEW.roll,
       projection: {
         far: 30000000,
       },
     },
-    scene: {
-      atmosphere: {
-        show: true,
-        lighting: {
-          mode: "light-source",
-          sunLight: true,
-          skyLight: true,
-        },
-      },
-      clouds: {
-        show: false,
+    effects: {
+      exposure: {
+        value: 5,
       },
     },
-    postProcess: { toneMapping: { exposure: 5 } },
     widgets: {
       timeline: true,
     },

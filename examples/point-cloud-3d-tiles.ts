@@ -1,5 +1,4 @@
-import type { TilesetLayer } from "../src"
-import tellux from "../src"
+import { Viewer, type TilesetLayer } from "../src"
 import { bootExampleI18n, t } from "./i18n"
 import { createTelluxPanel, type TelluxPanel } from "./example-panel-leva"
 import { exampleMapServiceConfig, defaultCesiumIonToken } from "./shared"
@@ -29,33 +28,33 @@ if (!(container instanceof HTMLElement)) {
 const initialClockTime = new Date()
 initialClockTime.setUTCHours(2, 0, 0, 0)
 
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   clock: {
     currentTime: initialClockTime,
   },
-  terrain: exampleMapServiceConfig.createTerrainOptions(),
-  overlays: exampleMapServiceConfig.createOverlays(),
+  scene: {
+    globe: {
+      terrain: exampleMapServiceConfig.createTerrainOptions(),
+    },
+    overlays: exampleMapServiceConfig.createOverlays(),
+    environment: {
+      lighting: {
+        mode: "post-process",
+      },
+      clouds: {
+        show: false,
+      },
+    },
+  },
   camera: {
-    destination: {
+    position: {
       longitude: MELBOURNE_VIEW.longitude,
       latitude: MELBOURNE_VIEW.latitude,
       height: MELBOURNE_VIEW.height,
     },
-    orientation: {
-      heading: MELBOURNE_VIEW.heading,
-      pitch: MELBOURNE_VIEW.pitch,
-      roll: MELBOURNE_VIEW.roll,
-    },
-  },
-  scene: {
-    atmosphere: {
-      lighting: {
-        mode: "post-process",
-      },
-    },
-    clouds: {
-      show: false,
-    },
+    heading: MELBOURNE_VIEW.heading,
+    pitch: MELBOURNE_VIEW.pitch,
+    roll: MELBOURNE_VIEW.roll,
   },
   widgets: {
     timeline: true,
@@ -127,7 +126,7 @@ function loadPointCloudTileset() {
   }
 
   activeLayer?.remove()
-  activeLayer = viewer.tilesets.add({
+  activeLayer = viewer.scene.tilesets.add({
     source: {
       type: "cesium-ion",
       assetId: assetId,
@@ -167,8 +166,9 @@ function loadPointCloudTileset() {
   if (assetId === MELBOURNE_POINT_CLOUD_ASSET_ID) {
     flyToMelbourne()
   } else {
-    viewer.flyToTarget(activeLayer.tileset, {
-      offset: { heading: 30, pitch: -30 },
+    viewer.camera.flyTo(activeLayer, {
+      heading: 30,
+      pitch: -30,
     })
   }
 

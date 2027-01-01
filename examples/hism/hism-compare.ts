@@ -1,6 +1,11 @@
 import * as THREE from "three"
 import { bootExampleI18n, t } from "../i18n"
-import tellux, { type HismLayer } from "../../src"
+import { Viewer, type HismLayer } from "../../src"
+import {
+  RTCAutoUniforms,
+  applyRTCInstancing,
+  setRTCMatrixAt,
+} from "../../src/three"
 import { createTelluxPanel, type TelluxPanel } from "../example-panel-leva"
 import {
   HISM_DEMO_CENTER,
@@ -79,14 +84,17 @@ if (!(container instanceof HTMLElement) || !summaryBody) {
   throw new Error("Compare controls not found.")
 }
 
-const viewer = new tellux.Viewer(
+const viewer = await Viewer.create(
   container,
   createHismDemoViewerOptions({ includeTerrain: false })
 )
 
 ;(window as any).viewer = viewer
 
-const rtcUniforms = new tellux.RTCAutoUniforms(viewer.camera.raw)
+const rtcUniforms = new RTCAutoUniforms(viewer.camera.raw)
+const offRtcUpdate = viewer.on("preRender", () => {
+  rtcUniforms.update()
+})
 
 let templates: PresetTemplate[] = []
 let activeScene: ActiveScene | null = null
@@ -189,7 +197,7 @@ async function initializeTemplates(mode: RenderMode, count: number) {
   setStatus(t({ zh: "正在初始化 {n} 个 ez-tree 模板...", en: "Initializing {n} ez-tree templates..." }, { n: presetDefs.length }))
   templates = presetDefs.map((preset) =>
     mode === "hism"
-      ? buildHismTreeTemplate(preset.name, preset.baseScale, viewer.hism.rtcUniforms)
+      ? buildHismTreeTemplate(preset.name, preset.baseScale, rtcUniforms)
       : buildLegacyTreeTemplate(preset.name, preset.baseScale)
   )
   await yieldToBrowser()
@@ -244,7 +252,7 @@ async function sampleHeights(
     return placements.map((placement) => ({ placement, height: 0 }))
   }
 
-  const results = await viewer.sampleHeightMostDetailed(
+  const results = await viewer.scene.sampleHeightMostDetailed(
     placements.map((point) => [point.longitude, point.latitude] as const),
     { source: "all", resolution: 160, maxFrames: 120 }
   )
@@ -252,7 +260,7 @@ async function sampleHeights(
   return placements
     .map((placement, index) => {
       const sampled = results[index]
-      return sampled === undefined ? null : { placement, height: sampled }
+      return sampled === null ? null : { placement, height: sampled }
     })
     .filter((item): item is SampledPlacement => item !== null)
 }
@@ -293,20 +301,20 @@ async function buildLegacyScene(
     )
     branchesMesh.frustumCulled = false
     leavesMesh.frustumCulled = false
-    rtcHandles.push(tellux.applyRTCInstancing(branchesMesh, rtcUniforms).dispose)
-    rtcHandles.push(tellux.applyRTCInstancing(leavesMesh, rtcUniforms).dispose)
+    rtcHandles.push(applyRTCInstancing(branchesMesh, rtcUniforms).dispose)
+    rtcHandles.push(applyRTCInstancing(leavesMesh, rtcUniforms).dispose)
 
     for (let index = 0; index < bucket.length; index += 1) {
       const { placement, height } = bucket[index]!
-      viewer.cartographicToMatrix4(
+      viewer.coordinates.getLocalToWorldMatrix(
         [placement.longitude, placement.latitude, height],
         { heading: placement.heading },
         matrix
       )
       scaleMatrix.makeScale(placement.scale, placement.scale, placement.scale)
       matrix.multiply(scaleMatrix)
-      tellux.setRTCMatrixAt(branchesMesh, index, matrix)
-      tellux.setRTCMatrixAt(leavesMesh, index, matrix)
+      setRTCMatrixAt(branchesMesh, index, matrix)
+      setRTCMatrixAt(leavesMesh, index, matrix)
       processed += 1
       if (processed % YIELD_EVERY === 0) {
         onProgress(processed / sampledPlacements.length)
@@ -337,7 +345,7 @@ function buildHismScene(
   sampledPlacements: SampledPlacement[],
   clusterCellSizeMeters: number
 ) {
-  const layer = viewer.hism.add({
+  const layer = viewer.scene.instances.add({
     id: `hism-compare-${Date.now()}`,
     archetypes: buildSimpleTreeArchetypes(presetTemplates),
     instances: sampledPlacements.map(({ placement, height }) => ({
@@ -401,7 +409,7 @@ function readLiveStats() {
     }
   }
 
-  const stats = viewer.hism.getRuntimeStats()
+  const stats = viewer.scene.instances.getRuntimeStats()
   return {
     drawCalls: stats.drawCalls,
     visibleInstances: stats.visibleInstances,
@@ -707,6 +715,7 @@ setFlyToDisabled(true)
 window.addEventListener("beforeunload", () => {
   generationToken += 1
   cancelAnimationFrame(hudFrame)
+  offRtcUpdate()
   disposeActiveScene()
   panel?.dispose()
   viewer.destroy()

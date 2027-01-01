@@ -1,8 +1,7 @@
 import * as THREE from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
 import { Grass } from "three-stylized"
-import tellux from "../src"
-import type { ToneMappingMode } from "../src"
+import { Viewer, type ToneMappingMode } from "../src"
 import { createTelluxPanel, type TelluxPanel } from "./example-panel-leva"
 import { bootExampleI18n, t } from "./i18n"
 import { exampleMapServiceConfig } from "./shared"
@@ -33,16 +32,14 @@ const localCameraTarget = new THREE.Vector3(0, 0.6, 0)
 
 /** 打开地球后的 ECEF 视角。ECEF view used when the globe is shown. */
 const GLOBE_VIEW = {
-  destination: {
+  position: {
     longitude: 103.59430748839307,
     latitude: 31.01811875252709,
     height: 710.4785955899542,
   },
-  orientation: {
-    heading: -149.18744440098246,
-    pitch: -11.36538673953464,
-    roll: 0.000009914943654922439,
-  },
+  heading: -149.18744440098246,
+  pitch: -11.36538673953464,
+  roll: 0.000009914943654922439,
 } as const
 
 const GLOBE_CAMERA_FAR = 8_000_000
@@ -50,34 +47,27 @@ const GLOBE_CAMERA_FAR = 8_000_000
 const initialClockTime = new Date()
 initialClockTime.setUTCHours(6, 30, 0, 0)
 
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   clock: {
     currentTime: initialClockTime,
   },
-  terrain: exampleMapServiceConfig.createTerrainOptions(),
-  overlays: exampleMapServiceConfig.createOverlays().map((layer) => ({
-    id: "imagery",
-    ...layer,
-  })),
-  camera: {
-    destination: {
-      longitude: LOCAL_MEADOW_ANCHOR.longitude,
-      latitude: LOCAL_MEADOW_ANCHOR.latitude,
-      height: LOCAL_MEADOW_ANCHOR.height,
-    },
-    projection: {
-      near: LOCAL_CAMERA_NEAR,
-      far: LOCAL_CAMERA_FAR,
-      fov: 55,
-    },
-  },
   scene: {
-    atmosphere: {
-      show: true,
+    globe: {
+      show: false,
+      terrain: exampleMapServiceConfig.createTerrainOptions(),
+    },
+    overlays: exampleMapServiceConfig.createOverlays().map((layer) => ({
+      id: "imagery",
+      ...layer,
+    })),
+    environment: {
+      atmosphere: {
+        show: true,
+      },
       lighting: {
         mode: "light-source",
-        sunLight: true,
-        skyLight: true,
+        sun: true,
+        sky: true,
       },
       sky: {
         // 无球时关闭大气地面项，避免地平线以下出现黑盘。
@@ -87,18 +77,37 @@ const viewer = new tellux.Viewer(container, {
           show: true,
         },
       },
-    },
-    clouds: {
-      show: false,
+      clouds: {
+        show: false,
+      },
     },
   },
-  postProcess: {
+  camera: {
+    position: {
+      longitude: LOCAL_MEADOW_ANCHOR.longitude,
+      latitude: LOCAL_MEADOW_ANCHOR.latitude,
+      height: LOCAL_MEADOW_ANCHOR.height,
+    },
+    projection: {
+      near: LOCAL_CAMERA_NEAR,
+      far: LOCAL_CAMERA_FAR,
+      fov: 55,
+    },
+    controls: {
+      enabled: false,
+    },
+  },
+  effects: {
     toneMapping: {
       mode: "linear",
-      exposure: 2.4,
+    },
+    exposure: {
+      value: 2.4,
     },
     lensFlare: true,
-    smaa: true,
+    antiAliasing: {
+      mode: "smaa",
+    },
   },
   widgets: {
     timeline: true,
@@ -106,13 +115,10 @@ const viewer = new tellux.Viewer(container, {
   useDefaultRenderLoop: false,
 })
 
-viewer.globe.show = false
-viewer.controls.enabled = false
-
-// 整场景用 cartographicToMatrix4 的当地框架（+Y 上、+Z 前）作为世界。
-// Use the cartographic object frame (+Y up, +Z forward) as the world basis.
-const worldToECEF = viewer.cartographicToMatrix4(LOCAL_MEADOW_ANCHOR)
-viewer.scene.atmosphere.setWorldToECEFMatrix(worldToECEF)
+// 整场景用 getLocalToWorldMatrix 的 D2 当地框架（+X 东、+Y 上、-Z 北）作为世界。
+// Use the D2 geographic frame (+X East, +Y Up, -Z North) as the world basis.
+const worldToECEF = viewer.coordinates.getLocalToWorldMatrix(LOCAL_MEADOW_ANCHOR)
+viewer.scene.environment.atmosphere.setWorldToECEFMatrix(worldToECEF)
 
 const meadow = new Grass({
   terrain: {
@@ -189,11 +195,11 @@ function restoreLocalCamera() {
 }
 
 function applyGlobeMode(show: boolean) {
-  viewer.globe.show = show
+  viewer.scene.globe.show = show
   if (!show) {
-    viewer.controls.enabled = false
+    viewer.camera.controls.enabled = false
     setMeadowLocalFrame()
-    viewer.scene.atmosphere.setWorldToECEFMatrix(worldToECEF)
+    viewer.scene.environment.atmosphere.setWorldToECEFMatrix(worldToECEF)
     restoreLocalCamera()
     orbit.enabled = true
     return
@@ -201,12 +207,12 @@ function applyGlobeMode(show: boolean) {
 
   orbit.enabled = false
   setMeadowEcefFrame()
-  viewer.scene.atmosphere.setWorldToECEFMatrix(new THREE.Matrix4())
+  viewer.scene.environment.atmosphere.setWorldToECEFMatrix(new THREE.Matrix4())
   camera.near = LOCAL_CAMERA_NEAR
   camera.far = GLOBE_CAMERA_FAR
   camera.updateProjectionMatrix()
   viewer.camera.setView(GLOBE_VIEW)
-  viewer.controls.enabled = true
+  viewer.camera.controls.enabled = true
 }
 
 const clock = new THREE.Clock()
@@ -230,33 +236,33 @@ const panelSchema = () =>
     scene: {
       $: { label: t({ zh: "场景", en: "Scene" }) },
       globeShow: {
-        value: viewer.globe.show,
+        value: viewer.scene.globe.show,
         label: t({ zh: "地球", en: "Globe" }),
       },
       globeOpacity: {
-        value: viewer.globe.opacity,
+        value: viewer.scene.globe.opacity,
         min: 0,
         max: 1,
         step: 0.01,
         label: t({ zh: "地表透明度", en: "Globe opacity" }),
       },
       atmosphereShow: {
-        value: viewer.scene.atmosphere.show,
+        value: viewer.scene.environment.atmosphere.show,
         label: t({ zh: "大气", en: "Atmosphere" }),
       },
       skyGround: {
-        value: viewer.scene.atmosphere.sky.ground,
+        value: viewer.scene.environment.sky.ground.show,
         label: t({ zh: "大气地面", en: "Sky ground" }),
       },
     },
     toneMapping: {
       $: { label: t({ zh: "色调映射", en: "Tone mapping" }) },
       enabled: {
-        value: viewer.postProcess.toneMapping.enabled,
+        value: viewer.effects.toneMapping.enabled,
         label: t({ zh: "启用", en: "Enabled" }),
       },
       mode: {
-        value: viewer.postProcess.toneMapping.mode,
+        value: viewer.effects.toneMapping.mode,
         options: {
           Linear: "linear",
           Reinhard: "reinhard",
@@ -268,7 +274,7 @@ const panelSchema = () =>
         label: t({ zh: "算子", en: "Operator" }),
       },
       exposure: {
-        value: viewer.postProcess.toneMapping.exposure,
+        value: viewer.effects.exposure.value,
         min: 0.1,
         max: 14,
         step: 0.1,
@@ -373,15 +379,15 @@ panel = createTelluxPanel(panelSchema, {
   onRebuild: (current) => {
     const { controls } = current
     return controls.effect(() => {
-      if (controls.scene.globeShow !== viewer.globe.show) {
+      if (controls.scene.globeShow !== viewer.scene.globe.show) {
         applyGlobeMode(controls.scene.globeShow)
       }
-      viewer.globe.opacity = controls.scene.globeOpacity
-      viewer.scene.atmosphere.show = controls.scene.atmosphereShow
-      viewer.scene.atmosphere.sky.ground = controls.scene.skyGround
-      viewer.postProcess.toneMapping.enabled = controls.toneMapping.enabled
-      viewer.postProcess.toneMapping.mode = controls.toneMapping.mode as ToneMappingMode
-      viewer.postProcess.toneMapping.exposure = controls.toneMapping.exposure
+      viewer.scene.globe.opacity = controls.scene.globeOpacity
+      viewer.scene.environment.atmosphere.show = controls.scene.atmosphereShow
+      viewer.scene.environment.sky.ground.show = controls.scene.skyGround
+      viewer.effects.toneMapping.enabled = controls.toneMapping.enabled
+      viewer.effects.toneMapping.mode = controls.toneMapping.mode as ToneMappingMode
+      viewer.effects.exposure.value = controls.toneMapping.exposure
 
       const bladeMax = controls.grass.bladeMaxHeight
       meadow.setOptions({

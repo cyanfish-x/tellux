@@ -1,4 +1,5 @@
-﻿import tellux, {
+﻿import {
+  Viewer,
   type TerrainLoadErrorEvent,
   type TerrainLoadEvent,
   type TerrainOptions,
@@ -29,28 +30,30 @@ if (!(container instanceof HTMLElement)) {
 }
 
 const defaultTerrain = exampleMapServiceConfig.createTerrainOptions()
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   clock: {
     currentTime: "2026-03-20T05:00:00Z",
   },
-  terrain: defaultTerrain,
-  overlays: exampleMapServiceConfig.createOverlays(),
+  scene: {
+    globe: {
+      terrain: defaultTerrain,
+    },
+    overlays: exampleMapServiceConfig.createOverlays(),
+    environment: {
+      clouds: {
+        show: false,
+      },
+    },
+  },
   camera: {
-    destination: {
+    position: {
       longitude: 103.51293447705049,
       latitude: 30.755465691598996,
       height: 1946.2165657669584,
     },
-    orientation: {
-      heading: -93.06516054169673,
-      pitch: -9.028828445592675,
-      roll: 0.00005229266806157685,
-    },
-  },
-  scene: {
-    clouds: {
-      show: false,
-    },
+    heading: -93.06516054169673,
+    pitch: -9.028828445592675,
+    roll: 0.00005229266806157685,
   },
 })
 
@@ -158,22 +161,22 @@ function enableSelectedTerrain() {
     return
   }
 
-  viewer.terrain.set(terrain)
+  viewer.scene.globe.terrain.set(terrain)
   setStatus(
     getSelectedTerrainSource() === "tianditu"
       ? t({
-          zh: "天地图 swdx 地形已通过 viewer.terrain.set 加载。",
-          en: "Tianditu swdx terrain loaded via viewer.terrain.set.",
+          zh: "天地图 swdx 地形已通过 viewer.scene.globe.terrain.set 加载。",
+          en: "Tianditu swdx terrain loaded via viewer.scene.globe.terrain.set.",
         })
       : t({
-          zh: "Cesium Ion 地形已通过 viewer.terrain.set 加载。",
-          en: "Cesium Ion terrain loaded via viewer.terrain.set.",
+          zh: "Cesium Ion 地形已通过 viewer.scene.globe.terrain.set 加载。",
+          en: "Cesium Ion terrain loaded via viewer.scene.globe.terrain.set.",
         })
   )
 }
 
 function disableTerrain() {
-  viewer.terrain.clear()
+  viewer.scene.globe.terrain.clear()
   setStatus(
     t({
       zh: "地形已关闭，Viewer 已切回无地形模式。",
@@ -378,10 +381,18 @@ const handleTerrainLoadError = (event: TerrainLoadErrorEvent) => {
   )
 }
 
-viewer.terrain
-  .on("loadstart", handleTerrainLoadStart)
-  .on("loadend", handleTerrainLoadEnd)
-  .on("loaderror", handleTerrainLoadError)
+const offTerrainLoadStart = viewer.scene.globe.terrain.on(
+  "loadstart",
+  handleTerrainLoadStart
+)
+const offTerrainLoadEnd = viewer.scene.globe.terrain.on(
+  "loadend",
+  handleTerrainLoadEnd
+)
+const offTerrainLoadError = viewer.scene.globe.terrain.on(
+  "loaderror",
+  handleTerrainLoadError
+)
 
 panel = createTelluxPanel(terrainSchema, {
   id: "terrain-panel",
@@ -391,10 +402,9 @@ panel = createTelluxPanel(terrainSchema, {
 })
 
 window.addEventListener("beforeunload", () => {
-  viewer.terrain
-    .off("loadstart", handleTerrainLoadStart)
-    .off("loadend", handleTerrainLoadEnd)
-    .off("loaderror", handleTerrainLoadError)
+  offTerrainLoadStart()
+  offTerrainLoadEnd()
+  offTerrainLoadError()
   panel?.dispose()
   viewer.destroy()
 })

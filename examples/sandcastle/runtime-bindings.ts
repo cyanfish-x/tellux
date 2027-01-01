@@ -41,6 +41,17 @@ export const LOCAL_MEADOW_RUNTIME_BINDING_NAMES = [
   'setMeadowRtcOrigin',
 ] as const
 
+export const THREE_RUNTIME_BINDING_NAMES = [
+  'TelluxGlobeControls',
+  'RTCAutoUniforms',
+  'applyRTCInstancing',
+  'setRTCMatrixAt',
+  'PositionPipeline',
+  'HismCluster',
+  'HismPickMarker',
+  'createWindSwayLeavesMaterial',
+] as const
+
 export interface OptionalRuntimeBindings {
   gaussianSplat: boolean
   hism: boolean
@@ -48,6 +59,7 @@ export interface OptionalRuntimeBindings {
   waterArea: boolean
   threejsInterop: boolean
   localMeadow: boolean
+  three: boolean
 }
 
 export function detectOptionalRuntimeBindings(
@@ -66,6 +78,7 @@ export function detectOptionalRuntimeBindings(
     localMeadow: LOCAL_MEADOW_RUNTIME_BINDING_NAMES.some((name) =>
       hasIdentifier(source, name)
     ),
+    three: THREE_RUNTIME_BINDING_NAMES.some((name) => hasIdentifier(source, name)),
   }
 }
 

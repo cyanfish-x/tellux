@@ -21,7 +21,7 @@ export async function startRenderingPrototype(viewer: Viewer, kind: 'stages' | '
   const root = new THREE.Group()
   root.matrixAutoUpdate = false
   const anchor = { longitude: 0, latitude: 0, height: kind === 'clouds' ? 1800 : 200 }
-  root.matrix.copy(viewer.cartographicToMatrix4(anchor))
+  root.matrix.copy(viewer.coordinates.getLocalToWorldMatrix(anchor))
   scene.add(root)
   let disposed = false
   let mode = 'after'
@@ -32,7 +32,7 @@ export async function startRenderingPrototype(viewer: Viewer, kind: 'stages' | '
   let splat: import('@sparkjsdev/spark').SplatMesh | undefined
   const resources: Array<{ dispose(): void }> = []
   const stage = new TransparentStage(scene, camera, () => {
-    if (splatAdapter) { splatAdapter.enabled.value = fog && viewer.scene.atmosphere.show; splatAdapter.update(camera) }
+    if (splatAdapter) { splatAdapter.enabled.value = fog && viewer.scene.environment.atmosphere.show; splatAdapter.update(camera) }
   })
   const originalSetEffects = raw.setEffects
   let base: THREE.Effect[] = []
@@ -97,8 +97,11 @@ export async function startRenderingPrototype(viewer: Viewer, kind: 'stages' | '
   if (kind === 'splat') box(0, -700, 0xffffff, false, 250).scale.x = 2
   // Lights remain owned by the original scene; the extra pass uses the same light objects.
   scene.traverse(object => { if ((object as THREE.Light).isLight) object.layers.enable(30) })
-  const locate = () => viewer.flyToTarget(anchor, {
-    offset: { heading: 0, pitch: kind === 'clouds' ? 8 : -3, distance: Number(input<HTMLInputElement>('distance').value) }, duration: 0,
+  const locate = () => viewer.camera.flyTo({
+    position: { longitude: anchor.longitude, latitude: anchor.latitude, height: anchor.height },
+    heading: 0,
+    pitch: kind === 'clouds' ? 8 : -3,
+    duration: 0,
   })
   input<HTMLSelectElement>('mode').onchange = event => {
     mode = (event.target as HTMLSelectElement).value
@@ -106,12 +109,12 @@ export async function startRenderingPrototype(viewer: Viewer, kind: 'stages' | '
     if (spark) spark.material.depthTest = mode === 'baseline'
     apply()
   }
-  input<HTMLInputElement>('atmosphere').onchange = event => { viewer.scene.atmosphere.show = (event.target as HTMLInputElement).checked }
-  input<HTMLInputElement>('clouds').onchange = event => { viewer.scene.clouds.show = (event.target as HTMLInputElement).checked }
+  input<HTMLInputElement>('atmosphere').onchange = event => { viewer.scene.environment.atmosphere.show = (event.target as HTMLInputElement).checked }
+  input<HTMLInputElement>('clouds').onchange = event => { viewer.scene.environment.clouds.show = (event.target as HTMLInputElement).checked }
   input<HTMLInputElement>('fog').onchange = event => { fog = (event.target as HTMLInputElement).checked }
   input('view').onclick = locate
   input<HTMLInputElement>('distance').onchange = locate
-  const report = () => ({ kind, mode, fog, atmosphere: viewer.scene.atmosphere.show, clouds: viewer.scene.clouds.show,
+  const report = () => ({ kind, mode, fog, atmosphere: viewer.scene.environment.atmosphere.show, clouds: viewer.scene.environment.clouds.show,
     depthAvailable: stage.depthAvailable, stageDraws: stage.draws, callbacks,
     camera: camera.matrixWorld.toArray(), projection: camera.projectionMatrix.toArray(),
     status: 'Observation only; visual acceptance is not automatic', renderer: 'WebGL',

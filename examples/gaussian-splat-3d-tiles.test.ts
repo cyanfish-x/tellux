@@ -33,10 +33,13 @@ function setup(token = '') {
   }
   class Spark extends THREE.Group { dispose() {} }
   const viewer = {
-    scene: { raw: new THREE.Scene() }, camera: { raw: new THREE.PerspectiveCamera(), flyTo: vi.fn() },
+    scene: { raw: new THREE.Scene(), globe: { show: true, material: { mode: 'auto' } } },
+    camera: { raw: new THREE.PerspectiveCamera(), flyTo: vi.fn() },
     renderer: { raw: Object.create(THREE.WebGLRenderer.prototype) },
-    globe: { show: true, material: { mode: 'auto' } }, postProcess: { toneMapping: { exposure: 5 } }, flyToTarget: vi.fn(),
-    cartographicToMatrix4: () => new THREE.Matrix4(), render() {}, destroy() {},
+    effects: { exposure: { value: 5 } },
+    coordinates: { getLocalToWorldMatrix: () => new THREE.Matrix4() },
+    render() {},
+    destroy() {},
   }
   const fetch = vi.fn()
   const errors = vi.fn()
@@ -47,7 +50,7 @@ function setup(token = '') {
     .filter(([key]) => key !== '$')
     .map(([key, value]: [string, any]) => [key, 'value' in value ? value.value : 'onClick' in value ? value.onClick : controlsFrom(value)]))
   const bindings = {
-    tellux: { Viewer: function () { return viewer } }, THREE, TilesRenderer: Tiles,
+    Viewer: { create: async () => viewer }, THREE, TilesRenderer: Tiles,
     GaussianSplatPlugin: class {}, SparkRenderer: Spark, SplatMesh: Mesh,
     CESIUM_ION_EVALUATION_TOKEN: 'public-evaluation-test',
     SplatColorTransform: class { update() {} attach() {} dispose() {} },
@@ -71,13 +74,15 @@ function setup(token = '') {
     .replace(/^import .*$/gm, '')
     .replaceAll('import.meta.env', '({})')
   const js = ts.transpile(source, { target: ts.ScriptTarget.ES2021, module: ts.ModuleKind.None })
-  const api = new Function(...Object.keys(bindings), js + '\nreturn { loadSource, clearSource, flyToSource };')(...Object.values(bindings))
-  return { api, viewer, panel, fetch, errors, auth, stabilizeSplatRaycast, Tiles, Mesh, decode: () => finishDecode() }
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+  const api = new AsyncFunction(...Object.keys(bindings), js + '\nreturn { loadSource, clearSource, flyToSource };')(...Object.values(bindings))
+  return { apiPromise: api, viewer, get panel() { return panel }, fetch, errors, auth, stabilizeSplatRaycast, Tiles, Mesh, decode: () => finishDecode() }
 }
 
 describe('Gaussian source lifecycle', () => {
-  it('stabilizes each loaded Gaussian tile without adapting ordinary objects or stale loads', () => {
+  it('stabilizes each loaded Gaussian tile without adapting ordinary objects or stale loads', async () => {
     const h = setup()
+    const api = await h.apiPromise
     const tile = h.Tiles.instances[0]
     const scene = new THREE.Group()
     const mesh = new THREE.Group()
@@ -86,30 +91,33 @@ describe('Gaussian source lifecycle', () => {
     tile.events['load-model']({ scene })
     expect(h.stabilizeSplatRaycast).toHaveBeenCalledOnce()
     expect(h.stabilizeSplatRaycast).toHaveBeenCalledWith(mesh)
-    h.api.clearSource()
+    api.clearSource()
     tile.events['load-model']({ scene })
     expect(h.stabilizeSplatRaycast).toHaveBeenCalledTimes(1)
   })
   it('uses the public evaluation token for the official asset and the global token for other assets', async () => {
     const h = setup()
+    const api = await h.apiPromise
     expect(h.auth).toHaveBeenCalledWith(expect.objectContaining({ assetId: '4547222', apiToken: 'public-evaluation-test' }))
     h.panel.controls.source.kind = 'ion'
-    await h.api.loadSource()
+    await api.loadSource()
     expect(h.auth).toHaveBeenLastCalledWith(expect.objectContaining({ assetId: '4547222', apiToken: 'public-evaluation-test' }))
     h.auth.mockClear()
     h.panel.controls.connection.assetId = '123'
-    await h.api.loadSource()
+    await api.loadSource()
     expect(h.auth).not.toHaveBeenCalled()
 
     const withGlobalToken = setup('global-token')
+    const globalApi = await withGlobalToken.apiPromise
     withGlobalToken.auth.mockClear()
     withGlobalToken.panel.controls.connection.assetId = '123'
     withGlobalToken.panel.controls.source.kind = 'ion'
-    await withGlobalToken.api.loadSource()
+    await globalApi.loadSource()
     expect(withGlobalToken.auth).toHaveBeenCalledWith(expect.objectContaining({ assetId: '123', apiToken: 'global-token' }))
   })
-  it('flies to the designed Redmond view for the ion source', () => {
+  it('flies to the designed Redmond view for the ion source', async () => {
     const h = setup()
+    await h.apiPromise
     h.Tiles.instances[0].events['load-root-tileset']()
     expect(h.viewer.camera.flyTo).toHaveBeenCalledWith(expect.objectContaining({
       destination: expect.objectContaining({
@@ -122,27 +130,29 @@ describe('Gaussian source lifecycle', () => {
         pitch: -14.14961796254038,
       }),
     }))
-    expect(h.viewer.flyToTarget).not.toHaveBeenCalled()
+    expect(h.viewer.camera.flyTo).toHaveBeenCalledTimes(1)
   })
   it('ignores stale tileset errors and root events after switching', async () => {
     const h = setup()
+    const api = await h.apiPromise
     const old = h.Tiles.instances[0]
     h.panel.controls.source.kind = 'elevator'
     h.panel.controls.connection.url = 'https://example.com/elevator/tileset.json'
-    await h.api.loadSource()
+    await api.loadSource()
     const current = h.Tiles.instances[1]
     old.events['load-root-tileset']()
     old.events['load-error']({ error: new Error('HTTP 404') })
     expect(old.disposed).toBe(true)
     expect(current.disposed).toBe(false)
     expect(h.errors).not.toHaveBeenCalled()
-    expect(h.viewer.flyToTarget).not.toHaveBeenCalled()
+    expect(h.viewer.camera.flyTo).not.toHaveBeenCalled()
     current.events['load-root-tileset']()
-    expect(h.viewer.flyToTarget).toHaveBeenCalledWith(current, expect.any(Object))
+    expect(h.viewer.camera.flyTo).toHaveBeenCalledWith(current, expect.any(Object))
   })
 
   it('aborts an in-flight single-file request on removal', async () => {
     const h = setup()
+    const api = await h.apiPromise
     let signal!: AbortSignal
     h.fetch.mockImplementation((_url, options) => new Promise((_resolve, reject) => {
       signal = options.signal
@@ -150,8 +160,8 @@ describe('Gaussian source lifecycle', () => {
     }))
     h.panel.controls.source.kind = 'butterfly'
     h.panel.controls.connection.url = 'https://sparkjs.dev/assets/splats/butterfly.spz'
-    const loading = h.api.loadSource()
-    h.api.clearSource()
+    const loading = api.loadSource()
+    api.clearSource()
     await loading
     expect(signal.aborted).toBe(true)
     expect(h.errors).not.toHaveBeenCalled()
@@ -159,14 +169,15 @@ describe('Gaussian source lifecycle', () => {
 
   it('disposes a decoded single file if another source replaced it', async () => {
     const h = setup()
+    const api = await h.apiPromise
     h.fetch.mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) })
     h.panel.controls.source.kind = 'butterfly'
     h.panel.controls.connection.url = 'https://sparkjs.dev/assets/splats/butterfly.spz'
-    const loading = h.api.loadSource()
+    const loading = api.loadSource()
     await vi.waitFor(() => expect(h.Mesh.instances).toHaveLength(1))
     h.panel.controls.source.kind = 'svirnas'
     h.panel.controls.connection.url = 'https://example.com/svirnas/tileset.json'
-    await h.api.loadSource()
+    await api.loadSource()
     h.decode()
     await loading
     expect(h.Mesh.instances[0].dispose).toHaveBeenCalledOnce()
@@ -177,10 +188,11 @@ describe('Gaussian source lifecycle', () => {
 
   it('attaches the decoded single file and releases it on removal', async () => {
     const h = setup()
+    const api = await h.apiPromise
     h.fetch.mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) })
     h.panel.controls.source.kind = 'butterfly'
     h.panel.controls.connection.url = 'https://sparkjs.dev/assets/splats/butterfly.spz'
-    const loading = h.api.loadSource()
+    const loading = api.loadSource()
     await vi.waitFor(() => expect(h.Mesh.instances).toHaveLength(1))
     h.decode()
     await loading
@@ -190,8 +202,8 @@ describe('Gaussian source lifecycle', () => {
     expect(h.stabilizeSplatRaycast).toHaveBeenCalledWith(mesh)
     expect(root.parent).toBe(h.viewer.scene.raw)
     expect(root.matrixAutoUpdate).toBe(false)
-    expect(h.viewer.flyToTarget).toHaveBeenCalled()
-    h.api.clearSource()
+    expect(h.viewer.camera.flyTo).toHaveBeenCalled()
+    api.clearSource()
     expect(root.parent).toBeNull()
     expect(mesh.dispose).toHaveBeenCalledOnce()
   })

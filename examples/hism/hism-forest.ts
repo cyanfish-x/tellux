@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import { bootExampleI18n, t } from "../i18n"
-import tellux, { type HismLayer } from "../../src"
+import { Viewer, type HismLayer } from "../../src"
+import { RTCAutoUniforms } from "../../src/three"
 import { createTelluxPanel, type TelluxPanel } from "../example-panel-leva"
 import { mountLocationReadout } from "../location-readout"
 import {
@@ -58,11 +59,10 @@ const rockMaterial = new THREE.MeshStandardMaterial({
 })
 
 const baseViewerOptions = createHismDemoViewerOptions()
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   ...baseViewerOptions,
   clock: { currentTime: "2026-03-20T05:00:00Z", shouldAnimate: false },
-  hism: { showPickMarker: false },
-  highlighter: {
+  highlight: {
     outline: {
       enabled: true,
       color: "#7cff5b",
@@ -71,7 +71,13 @@ const viewer = new tellux.Viewer(container, {
     },
   },
 })
+viewer.scene.instances.showPickMarker = false
 ;(window as any).viewer = viewer
+
+const rtcUniforms = new RTCAutoUniforms(viewer.camera.raw)
+const offRtcUpdate = viewer.on("preRender", () => {
+  rtcUniforms.update()
+})
 
 const locationReadout = mountLocationReadout(viewer, {
   parent: container.parentElement ?? document.body,
@@ -100,7 +106,7 @@ function setActionDisabled(disabled: boolean) {
 
 function createTemplates() {
   return HISM_TREE_PRESETS.map((preset) =>
-    buildHismTreeTemplate(preset.name, preset.baseScale, viewer.hism.rtcUniforms)
+    buildHismTreeTemplate(preset.name, preset.baseScale, rtcUniforms)
   )
 }
 
@@ -140,11 +146,11 @@ async function createScene(templates: HismDemoPresetTemplate[]) {
 
   setStatus(t({ zh: "正在采样地表高度...", en: "Sampling surface heights..." }))
   const [treeHeights, rockHeights] = await Promise.all([
-    viewer.sampleHeightMostDetailed(
+    viewer.scene.sampleHeightMostDetailed(
       treePlacements.map((point) => [point.longitude, point.latitude] as const),
       { source: "all", resolution: 160, maxFrames: 120 }
     ),
-    viewer.sampleHeightMostDetailed(
+    viewer.scene.sampleHeightMostDetailed(
       rockPlacements.map((point) => [point.longitude, point.latitude] as const),
       { source: "all", resolution: 120, maxFrames: 80 }
     ),
@@ -155,7 +161,7 @@ async function createScene(templates: HismDemoPresetTemplate[]) {
   const treeInstances = treePlacements
     .map((placement, index) => {
       const sampled = treeHeights[index]
-      if (sampled === undefined) return null
+      if (sampled === null) return null
       return {
         coordinates: [placement.longitude, placement.latitude, sampled] as [
           number,
@@ -172,7 +178,7 @@ async function createScene(templates: HismDemoPresetTemplate[]) {
   const rockInstances = rockPlacements
     .map((placement, index) => {
       const sampled = rockHeights[index]
-      if (sampled === undefined) return null
+      if (sampled === null) return null
       return {
         coordinates: [placement.longitude, placement.latitude, sampled] as [
           number,
@@ -192,7 +198,7 @@ async function createScene(templates: HismDemoPresetTemplate[]) {
     return
   }
 
-  const forestLayer = viewer.hism.add({
+  const forestLayer = viewer.scene.instances.add({
     id: "hism-forest-trees",
     archetypes: buildLodTreeArchetypes(templates, {
       nearDistanceMeters: LOD_NEAR_METERS,
@@ -212,7 +218,7 @@ async function createScene(templates: HismDemoPresetTemplate[]) {
 
   const rockLayer =
     rockInstances.length > 0
-      ? viewer.hism.add({
+      ? viewer.scene.instances.add({
           id: "hism-forest-rocks",
           archetypes: [
             {
@@ -276,7 +282,7 @@ function updateHud() {
     smoothedFps = smoothedFps === 0 ? instantFps : smoothedFps * 0.9 + instantFps * 0.1
   }
 
-  const stats = viewer.hism.getRuntimeStats()
+  const stats = viewer.scene.instances.getRuntimeStats()
   if (hudFps) hudFps.textContent = smoothedFps.toFixed(1)
   if (hudLayers) hudLayers.textContent = String(stats.layerCount)
   if (hudClusters) {
@@ -298,14 +304,14 @@ function updateHud() {
 }
 
 viewer.on("click", (event) => {
-  const pick = viewer.pick(event.position, { layers: ["hismInstance"] })
-  if (!pick || pick.type !== "hismInstance") {
-    viewer.highlighter.clear()
+  const pick = viewer.pick(event.screenPosition, { layers: ["instance"] })
+  if (!pick || pick.type !== "instance") {
+    viewer.highlight.clear()
     if (hudPick) hudPick.textContent = t({ zh: "未命中 HISM 实例", en: "No HISM instance hit" })
     return
   }
-  viewer.highlighter.set(pick)
-  const { instance } = pick
+  viewer.highlight.set(pick)
+  const instance = pick.target
   if (hudPick) {
     hudPick.textContent = t({ zh: "命中 {layerId} · cluster {clusterKey} · archetype {archetypeIndex} · LOD {lodIndex} · instance {instanceId}", en: "Hit {layerId} · cluster {clusterKey} · archetype {archetypeIndex} · LOD {lodIndex} · instance {instanceId}" }, {
       layerId: instance.layerId,
@@ -330,7 +336,7 @@ const hismForestSchema = () =>
       },
       regenerate: {
         onClick: () => {
-          viewer.highlighter.clear()
+          viewer.highlight.clear()
           void createScene(createTemplates())
         },
         label: t({ zh: "重新生成", en: "Regenerate" }),
@@ -377,6 +383,7 @@ setActionDisabled(true)
 window.addEventListener("beforeunload", () => {
   generationToken += 1
   cancelAnimationFrame(hudFrame)
+  offRtcUpdate()
   sceneState?.forestLayer.remove()
   sceneState?.rockLayer?.remove()
   locationReadout.destroy()

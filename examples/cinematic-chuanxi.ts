@@ -12,7 +12,7 @@
 // Cinematic one-shot flight demo over Western Sichuan, porting the camera math
 // reverse-engineered from Portals onto tellux public APIs. See section comments.
 
-import tellux from "../src"
+import { Viewer } from "../src"
 import * as THREE from "three"
 import { bootExampleI18n, t } from "./i18n"
 import { exampleMapServiceConfig, showTokenNotice } from "./shared"
@@ -25,7 +25,7 @@ if (!(container instanceof HTMLElement)) {
   throw new Error("Viewer container not found.")
 }
 
-type ViewerInstance = InstanceType<typeof tellux.Viewer>
+type ViewerInstance = Viewer
 
 /* ========================================================================== *
  * 1. 可调参数：时长 / 锚点 / 注视点 / 云层 / 太阳时刻，视觉验收后在此微调。
@@ -315,7 +315,7 @@ interface GeoSpline {
   /** 密集测地线点（经纬度），供批量地形采样。 */
   geodesic: RouteAnchor[]
   /** 用地形高度重建（路径高度 = max(名义, 地形 + 余量)，再滑动平均）。 */
-  rebuildWithTerrain(terrain: (number | undefined)[]): void
+  rebuildWithTerrain(terrain: (number | null)[]): void
   _curve: THREE.CatmullRomCurve3
   startPoint: THREE.Vector3
   startTangent: THREE.Vector3
@@ -338,9 +338,9 @@ function buildSpline(viewer: ViewerInstance, anchors: RouteAnchor[]): GeoSpline 
   for (let s = 0; s < anchors.length - 1; s++) {
     const a = anchors[s]
     const b = anchors[s + 1]
-    const distM = viewer
-      .cartographicToVector3({ longitude: a.lon, latitude: a.lat, height: 0 }, _v0)
-      .distanceTo(viewer.cartographicToVector3({ longitude: b.lon, latitude: b.lat, height: 0 }, _v1))
+    const distM = viewer.coordinates
+      .geoToWorld({ longitude: a.lon, latitude: a.lat, height: 0 }, _v0)
+      .distanceTo(viewer.coordinates.geoToWorld({ longitude: b.lon, latitude: b.lat, height: 0 }, _v1))
     const steps = Math.max(2, Math.ceil(distM / DENSE_STEP))
     const d0 = anchorDirs[s]
     const d1 = anchorDirs[s + 1]
@@ -383,7 +383,7 @@ function buildSpline(viewer: ViewerInstance, anchors: RouteAnchor[]): GeoSpline 
 
 function rebuildCurve(spline: GeoSpline, viewer: ViewerInstance): void {
   const points = spline.geodesic.map(
-    (g) => viewer.cartographicToVector3({ longitude: g.lon, latitude: g.lat, height: g.height }, new THREE.Vector3())
+    (g) => viewer.coordinates.geoToWorld({ longitude: g.lon, latitude: g.lat, height: g.height }, new THREE.Vector3())
   )
   const curve = new THREE.CatmullRomCurve3(points, false, "centripetal")
   curve.arcLengthDivisions = Math.max(400, points.length * 40)
@@ -417,10 +417,10 @@ function sampleAt(spline: GeoSpline, dist: number, out: THREE.Vector3, position:
  *  未采样点先按最近采样点线性填充，再做抬升；不做滑动平均——平均窗口在
  *  相邻样条（A 末 vs B 首）取的邻居不同，同一坐标点会算出不同高度，接缝处
  *  相机瞬移、姿态追摆，正是"入场剧烈抖动"的根源之一。样条自身足够平滑。 */
-function applyTerrainHeights(spline: GeoSpline, terrain: (number | undefined)[]): void {
+function applyTerrainHeights(spline: GeoSpline, terrain: (number | null)[]): void {
   const g = spline.geodesic
   const n = Math.min(g.length, terrain.length)
-  const sampled: number[] = terrain.slice(0, n).map((h) => (Number.isFinite(h as number) ? (h as number) : NaN))
+  const sampled: number[] = terrain.slice(0, n).map((h) => (h !== null && Number.isFinite(h) ? h : NaN))
   const hasSample = sampled.some((h) => !Number.isNaN(h))
   if (!hasSample) return
   // 每个点右侧最近的采样下标（无则 n）
@@ -686,15 +686,15 @@ class CinematicDirector {
     for (const rt of this.runtimes) if (rt) pushSpline(rt)
     for (const rt of this.relayRuntimes.values()) pushSpline(rt)
 
-    const sampling = this.viewer.sampleHeightMostDetailed(points, { source: "terrain" })
+    const sampling = this.viewer.scene.sampleHeightMostDetailed(points, { source: "terrain" })
     const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 20000))
     const heights = await Promise.race([sampling, timeout])
     if (!heights) return // 超时：保持名义高度飞行
-    const bySpline = new Map<GeoSpline, (number | undefined)[]>()
+    const bySpline = new Map<GeoSpline, (number | null)[]>()
     for (let k = 0; k < samples.length; k++) {
       let list = bySpline.get(samples[k].spline)
       if (!list) {
-        list = new Array(samples[k].spline.geodesic.length).fill(undefined)
+        list = new Array(samples[k].spline.geodesic.length).fill(null)
         bySpline.set(samples[k].spline, list)
       }
       list[samples[k].i] = heights[k]
@@ -706,7 +706,7 @@ class CinematicDirector {
   /** 注视点 / 锚点 / 速度包络显式传入（接力俯冲段复用同一构建，不带注视点）。 */
   private makeSceneRuntime(pois: PoiGaze[], anchors: RouteAnchor[], pace: (u: number) => number): SceneRuntime {
     const poisEcef = pois.map(
-      (p) => this.viewer.cartographicToVector3({ longitude: p.lon, latitude: p.lat, height: p.height }, new THREE.Vector3())
+      (p) => this.viewer.coordinates.geoToWorld({ longitude: p.lon, latitude: p.lat, height: p.height }, new THREE.Vector3())
     )
     return { spline: buildSpline(this.viewer, anchors), poisEcef, pace: makePace(pace) }
   }
@@ -722,7 +722,7 @@ class CinematicDirector {
     this.phase = "warming"
     this.veilEl.classList.add("gone")
     this.overlay.classList.add("cine-overlay-on")
-    this.viewer.controls.enabled = false // 硬开关：update() 直接 return，回弹/交互全部失效
+    this.viewer.camera.controls.enabled = false // 硬开关：update() 直接 return，回弹/交互全部失效
 
     try {
       await this.buildAllSplines()
@@ -792,7 +792,7 @@ class CinematicDirector {
       if (opts.snapSun) this.viewer.clock.currentTime = beijingTime(scene.sun.h, scene.sun.m)
       if (opts.snapClouds) {
         this.cloudsNow = scene.clouds
-        this.viewer.scene.clouds.coverage = scene.clouds
+        this.viewer.scene.environment.clouds.coverage = scene.clouds
         this.exposureNow = scene.exposure
       }
       this.scheduleTitle(scene.title)
@@ -891,11 +891,11 @@ class CinematicDirector {
 
     if (Math.abs(this.cloudsTarget - this.cloudsNow) > 0.002) {
       this.cloudsNow += (this.cloudsTarget - this.cloudsNow) * (1 - Math.exp(-dt * 1.2))
-      this.viewer.scene.clouds.coverage = this.cloudsNow
+      this.viewer.scene.environment.clouds.coverage = this.cloudsNow
     }
     if (Math.abs(this.exposureTarget - this.exposureNow) > 0.005) {
       this.exposureNow += (this.exposureTarget - this.exposureNow) * (1 - Math.exp(-dt * 1.0))
-      this.viewer.postProcess.toneMapping.exposure = this.exposureNow
+      this.viewer.effects.exposure.value = this.exposureNow
     }
 
     const nowMs = this.viewer.clock.currentTime.getTime()
@@ -1014,7 +1014,7 @@ class CinematicDirector {
     if (this.onKeyDown) window.removeEventListener("keydown", this.onKeyDown)
     this.onTick = null
     this.onKeyDown = null
-    this.viewer.controls.enabled = true
+    this.viewer.camera.controls.enabled = true
     this.overlay.classList.remove("cine-overlay-on")
     this.endCard.classList.remove("show")
     this.titleEl.classList.remove("show")
@@ -1062,34 +1062,42 @@ function sleep(ms: number): Promise<void> {
 
 const terrainOptions = exampleMapServiceConfig.createTerrainOptions()
 
-const viewer = new tellux.Viewer(container, {
-  terrain: terrainOptions,
-  overlays: exampleMapServiceConfig.createOverlays(),
+const viewer = await Viewer.create(container, {
   clock: { currentTime: beijingTime(SCENE_A.sun.h, SCENE_A.sun.m) },
+  scene: {
+    globe: {
+      terrain: terrainOptions,
+    },
+    overlays: exampleMapServiceConfig.createOverlays(),
+    environment: {
+      clouds: {
+        show: true,
+        // 'high' 体积云开销大，先按 medium 验收流畅度；不够再调回（可调参数）
+        quality: "medium",
+        coverage: SCENE_A.clouds,
+        layer: { altitude: CLOUD_LAYER.altitude, height: CLOUD_LAYER.height },
+      },
+    },
+  },
   camera: {
-    destination: {
+    position: {
       longitude: SCENE_A.anchors[0].lon,
       latitude: SCENE_A.anchors[0].lat,
       height: SCENE_A.anchors[0].height,
     },
-    orientation: { heading: 172, pitch: -6 },
+    heading: 172,
+    pitch: -6,
   },
-  scene: {
-    clouds: {
-      show: true,
-      // 'high' 体积云开销大，先按 medium 验收流畅度；不够再调回（可调参数）
-      quality: "medium",
-      coverage: SCENE_A.clouds,
-      layer: { altitude: CLOUD_LAYER.altitude, height: CLOUD_LAYER.height },
+  effects: {
+    // 电影感后期：轻量 bloom（其余保持 tellux 默认：AgX + lensFlare）
+    bloom: {
+      enabled: true,
+      intensity: 0.55,
+      luminanceThreshold: 0.85,
     },
   },
 })
 ;(window as any).viewer = viewer
-
-// 电影感后期：轻量 bloom（其余保持 tellux 默认：AgX + lensFlare）
-viewer.postProcess.bloom.enabled = true
-viewer.postProcess.bloom.intensity = 0.55
-viewer.postProcess.bloom.luminanceThreshold = 0.85
 
 const director = new CinematicDirector(viewer)
 ;(window as any).__director = director

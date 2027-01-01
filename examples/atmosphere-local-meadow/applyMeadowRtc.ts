@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import { RTCAutoUniforms } from "../../src"
+import { RTCAutoUniforms } from "../../src/three"
 import {
   createEncodedCartesian3,
   encodeCartesian3,

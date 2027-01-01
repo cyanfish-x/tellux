@@ -1,4 +1,4 @@
-import tellux from "../src"
+import { Viewer } from "../src"
 
 import { bootExampleI18n, t } from "./i18n"
 
@@ -44,54 +44,38 @@ const REFERENCE_HEIGHT = 2200
 
 
 
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   clock: { currentTime: "2026-03-20T19:00:00Z", shouldAnimate: false },
-
-  terrain: exampleMapServiceConfig.createTerrainOptions(),
-
-  overlays: exampleMapServiceConfig.createOverlays(),
-
+  scene: {
+    globe: {
+      terrain: exampleMapServiceConfig.createTerrainOptions(),
+    },
+    overlays: exampleMapServiceConfig.createOverlays(),
+    environment: {
+      atmosphere: {
+        show: true,
+      },
+      lighting: {
+        mode: "light-source",
+        ambient: {
+          intensity: 0.85,
+        },
+      },
+      clouds: {
+        show: false,
+      },
+    },
+  },
   camera: {
-    destination: {
+    position: {
       longitude: -112.11,
       latitude: 36.005,
       height: 5200,
     },
-    orientation: {
-      heading: 4,
-      pitch: -28,
-      roll: 0,
-    },
+    heading: 4,
+    pitch: -28,
+    roll: 0,
   },
-
-  scene: {
-
-    atmosphere: {
-
-      show: true,
-
-      lighting: {
-
-        mode: "light-source",
-
-      },
-
-      fallbackAmbientLight: {
-
-        intensity: 0.85,
-
-      },
-
-    },
-
-    clouds: {
-
-      show: false,
-
-    },
-
-  },
-
 })
 
 
@@ -108,7 +92,7 @@ const locationReadout = mountLocationReadout(viewer, {
 
 
 
-viewer.entities.add({
+viewer.scene.entities.add({
 
   id: "clamp-route",
 
@@ -129,7 +113,7 @@ viewer.entities.add({
 
 
 
-viewer.entities.add({
+viewer.scene.entities.add({
 
   id: "reference-route",
 
@@ -257,7 +241,7 @@ function bindPanelInteractions(currentPanel: TelluxPanel<ReturnType<typeof groun
 
       void controls.display.clamp
 
-      const entity = viewer.entities.getById("clamp-route")
+      const entity = viewer.scene.entities.get("clamp-route")
 
       if (entity) entity.show = controls.display.clamp
 
@@ -273,7 +257,7 @@ function bindPanelInteractions(currentPanel: TelluxPanel<ReturnType<typeof groun
 
       void controls.display.reference
 
-      const entity = viewer.entities.getById("reference-route")
+      const entity = viewer.scene.entities.get("reference-route")
 
       if (entity) entity.show = controls.display.reference
 

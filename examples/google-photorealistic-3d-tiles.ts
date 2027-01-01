@@ -1,5 +1,4 @@
-import type { TilesetLayer } from "../src"
-import tellux from "../src"
+import { Viewer, type TilesetLayer } from "../src"
 import * as THREE from "three"
 import { bootExampleI18n, t } from "./i18n"
 import { createTelluxPanel, type TelluxPanel } from "./example-panel-leva"
@@ -27,29 +26,38 @@ if (!(container instanceof HTMLElement)) {
   throw new Error("Viewer container not found.")
 }
 
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   clock: {
     currentTime: "2026-03-20T03:00:00Z",
   },
-  terrain: exampleMapServiceConfig.createTerrainOptions(),
-  overlays: exampleMapServiceConfig.createOverlays(),
-  camera: {
-    destination: { longitude: TOKYO_VIEW.longitude, latitude: TOKYO_VIEW.latitude, height: TOKYO_VIEW.height },
-    orientation: { heading: TOKYO_VIEW.heading, pitch: TOKYO_VIEW.pitch, roll: TOKYO_VIEW.roll }
-  },
   scene: {
-    atmosphere: {
+    globe: {
+      show: false,
+      terrain: exampleMapServiceConfig.createTerrainOptions(),
+    },
+    overlays: exampleMapServiceConfig.createOverlays(),
+    environment: {
       lighting: {
         mode: "post-process",
-        sunLight: true,
-        skyLight: true,
+        sun: true,
+        sky: true,
         albedoScale: 1,
       },
+      clouds: {
+        show: true,
+        quality: "ultra",
+      },
     },
-    clouds: {
-      show: true,
-      quality: "ultra",
+  },
+  camera: {
+    position: {
+      longitude: TOKYO_VIEW.longitude,
+      latitude: TOKYO_VIEW.latitude,
+      height: TOKYO_VIEW.height,
     },
+    heading: TOKYO_VIEW.heading,
+    pitch: TOKYO_VIEW.pitch,
+    roll: TOKYO_VIEW.roll,
   },
   widgets: {
     timeline: true,
@@ -57,7 +65,6 @@ const viewer = new tellux.Viewer(container, {
 })
 
 ;(window as any).viewer = viewer
-viewer.globe.show = false
 
 let panel: TelluxPanel | undefined
 let activeLayer: TilesetLayer | null = null
@@ -193,7 +200,7 @@ function loadGooglePhotorealisticTiles() {
   }
 
   activeLayer?.remove()
-  activeLayer = viewer.tilesets.add({
+  activeLayer = viewer.scene.tilesets.add({
     source: {
       type: "cesium-ion",
       assetId: GOOGLE_PHOTOREALISTIC_ASSET_ID,
@@ -212,8 +219,8 @@ function loadGooglePhotorealisticTiles() {
   flyToTokyo()
   setStatus(
     t({
-      zh: "已通过 viewer.tilesets.add 加载城市级海量 3D Tiles 模型。",
-      en: "City-scale 3D Tiles loaded via viewer.tilesets.add.",
+      zh: "已通过 viewer.scene.tilesets.add 加载城市级海量 3D Tiles 模型。",
+      en: "City-scale 3D Tiles loaded via viewer.scene.tilesets.add.",
     })
   )
 }
@@ -221,8 +228,8 @@ function loadGooglePhotorealisticTiles() {
 function getInitialStatus() {
   return DEFAULT_ION_TOKEN
     ? t({
-        zh: "已通过 viewer.tilesets.add 加载城市级海量 3D Tiles 模型。",
-        en: "City-scale 3D Tiles loaded via viewer.tilesets.add.",
+        zh: "已通过 viewer.scene.tilesets.add 加载城市级海量 3D Tiles 模型。",
+        en: "City-scale 3D Tiles loaded via viewer.scene.tilesets.add.",
       })
     : t({
         zh: "打开右上角设置填写 token 后加载城市级海量 3D Tiles 模型。",

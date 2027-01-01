@@ -1,4 +1,4 @@
-import type { Viewer, ViewerMouseMoveEvent } from "../src"
+import type { Viewer, ViewerMouseEventV2 } from "../src"
 import { t } from "./i18n"
 
 export interface LocationReadoutOptions {
@@ -40,24 +40,25 @@ export function mountLocationReadout(
   panel.append(title, readout)
   options.parent.append(panel)
 
-  const update = (event: ViewerMouseMoveEvent) => {
-    longitude.textContent = event.cartographic
-      ? event.cartographic.longitude.toFixed(6)
+  const update = (event: ViewerMouseEventV2) => {
+    const position = viewer.pickPosition(event.screenPosition)
+    longitude.textContent = position
+      ? position.longitude.toFixed(6)
       : "-"
-    latitude.textContent = event.cartographic
-      ? event.cartographic.latitude.toFixed(6)
+    latitude.textContent = position
+      ? position.latitude.toFixed(6)
       : "-"
-    height.textContent = event.cartographic
-      ? formatHeight(event.cartographic.height)
+    height.textContent = position
+      ? formatHeight(position.height)
       : "-"
   }
 
-  viewer.on("mousemove", update)
+  const offMouseMove = viewer.on("mousemove", update)
 
   return {
     element: panel,
     destroy: () => {
-      viewer.off("mousemove", update)
+      offMouseMove()
       panel.remove()
     },
   }

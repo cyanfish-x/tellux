@@ -4,11 +4,16 @@ import ts from 'typescript'
 import { expect, it } from 'vitest'
 import { CESIUM_ION_WORLD_TERRAIN_ASSET_ID } from '../map-sources.config'
 
+function isRunnerExecuteCtor(node: ts.NewExpression, source: ts.SourceFile) {
+  const expr = node.expression.getText(source)
+  return expr === 'Function' || expr === 'AsyncFunction'
+}
+
 function runnerFunctionParameterNames() {
   const runner = ts.createSourceFile('runner.ts', readFileSync(new URL('./runner.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true)
   let scope: ts.NewExpression | undefined
   function visit(node: ts.Node) {
-    if (ts.isNewExpression(node) && node.expression.getText(runner) === 'Function') scope = node
+    if (ts.isNewExpression(node) && isRunnerExecuteCtor(node, runner)) scope = node
     ts.forEachChild(node, visit)
   }
   visit(runner)
@@ -56,7 +61,7 @@ it('supplies the terrain asset constant in the actual runner execution scope', a
   let invocation: ts.CallExpression | undefined
   let loader: ts.VariableDeclaration | undefined
   function visit(node: ts.Node) {
-    if (ts.isNewExpression(node) && node.expression.getText(runner) === 'Function') scope = node
+    if (ts.isNewExpression(node) && isRunnerExecuteCtor(node, runner)) scope = node
     if (ts.isCallExpression(node) && node.expression.getText(runner) === 'execute') invocation = node
     if (ts.isVariableDeclaration(node) && ts.isArrayBindingPattern(node.name)
       && node.name.elements.some(element => element.name?.getText(runner) === 'mapConfigModule')) loader = node

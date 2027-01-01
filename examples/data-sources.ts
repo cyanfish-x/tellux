@@ -1,5 +1,5 @@
-import tellux, {
-  type CameraSetViewOptions,
+import {
+  Viewer,
   type GeoJSONFeature,
   type GeoJSONFeatureCollection,
   type GeoJSONGeometry,
@@ -406,37 +406,35 @@ async function main() {
   },
 ]
 
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   clock: { currentTime: "2026-03-20T05:00:00Z", shouldAnimate: false },
-  overlays: initialLayers,
+  scene: {
+    overlays: initialLayers,
+    environment: {
+      lighting: {
+        mode: "light-source",
+      },
+      clouds: {
+        show: false,
+      },
+    },
+  },
   camera: {
-    destination: {
+    position: {
       longitude: 104.0668,
       latitude: 30.5728,
       height: 420000,
     },
-    orientation: {
-      heading: 0,
-      pitch: -89,
-      roll: 0,
-    },
-  },
-  scene: {
-    atmosphere: {
-      lighting: {
-        mode: "light-source",
-      },
-    },
-    clouds: {
-      show: false,
-    },
+    heading: 0,
+    pitch: -89,
+    roll: 0,
   },
 })
 
 ;(window as any).viewer = viewer
 
 overlayLayers.forEach((item) => {
-  const layer = viewer.overlays.get(item.key)
+  const layer = viewer.scene.overlays.get(item.key)
   if (!layer) {
     throw new Error(`Layer "${item.key}" not found.`)
   }

@@ -1,6 +1,4 @@
-﻿import type { TilesetLayer } from "../src"
-
-import tellux from "../src"
+﻿import { Viewer, type TilesetLayer } from "../src"
 
 import { bootExampleI18n, t } from "./i18n"
 
@@ -68,7 +66,7 @@ initialClockTime.setUTCHours(10, 0, 0, 0)
 
 
 
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
 
   clock: {
 
@@ -76,13 +74,17 @@ const viewer = new tellux.Viewer(container, {
 
   },
 
-  terrain: exampleMapServiceConfig.createTerrainOptions(),
-
-  overlays: exampleMapServiceConfig.createOverlays(),
-
   scene: {
 
-    atmosphere: {
+    globe: {
+
+      terrain: exampleMapServiceConfig.createTerrainOptions(),
+
+    },
+
+    overlays: exampleMapServiceConfig.createOverlays(),
+
+    environment: {
 
       lighting: {
 
@@ -90,11 +92,11 @@ const viewer = new tellux.Viewer(container, {
 
       },
 
-    },
+      clouds: {
 
-    clouds: {
+        show: false,
 
-      show: false,
+      },
 
     },
 
@@ -161,8 +163,9 @@ function activateLayer(layer: TilesetLayer, description: string) {
 
   if (panel.controls.options.flyTo) {
 
-    viewer.flyToTarget(layer.tileset, {
-      offset: { heading: 30, pitch: -30 },
+    viewer.camera.flyTo(layer, {
+      heading: 30,
+      pitch: -30,
     })
 
   }
@@ -213,7 +216,7 @@ function loadUrlTileset() {
 
   activateLayer(
 
-    viewer.tilesets.add({
+    viewer.scene.tilesets.add({
       source: {
         type: "url",
         url: url,
@@ -278,7 +281,7 @@ function loadIonTileset() {
 
   activateLayer(
 
-    viewer.tilesets.add({
+    viewer.scene.tilesets.add({
       source: {
         type: "cesium-ion",
         assetId: assetId,

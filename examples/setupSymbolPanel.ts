@@ -29,7 +29,7 @@ export function setupSymbolPanel(context: SymbolPanelContext) {
 
   function setGroupVisible(ids: string[], visible: boolean) {
     ids.forEach((id) => {
-      const entity = context.viewer.entities.getById(id)
+      const entity = context.viewer.scene.entities.get(id)
       if (entity) entity.show = visible
     })
   }

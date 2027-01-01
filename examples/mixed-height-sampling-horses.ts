@@ -1,8 +1,12 @@
 import * as THREE from "three"
 import { bootExampleI18n, t } from "./i18n"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
-import type { TilesetLayer } from "../src"
-import tellux from "../src"
+import { Viewer, type TilesetLayer } from "../src"
+import {
+  RTCAutoUniforms,
+  applyRTCInstancing,
+  setRTCMatrixAt,
+} from "../src/three"
 import { createTelluxPanel, type TelluxPanel } from "./example-panel-leva"
 import { exampleMapServiceConfig } from "./shared"
 import { mountLocationReadout } from "./location-readout"
@@ -51,39 +55,46 @@ if (!(container instanceof HTMLElement)) {
   throw new Error("Viewer container not found.")
 }
 
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   clock: { currentTime: "2026-03-20T17:00:00Z", shouldAnimate: false },
-  terrain: exampleMapServiceConfig.createTerrainOptions(),
-  overlays: exampleMapServiceConfig.createOverlays(),
+  scene: {
+    globe: {
+      terrain: exampleMapServiceConfig.createTerrainOptions(),
+    },
+    overlays: exampleMapServiceConfig.createOverlays(),
+    environment: {
+      atmosphere: {
+        show: true,
+      },
+      lighting: {
+        mode: "light-source",
+        ambient: {
+          intensity: 0.9,
+        },
+      },
+      clouds: {
+        show: false,
+      },
+    },
+  },
   camera: {
-    destination: {
+    position: {
       longitude: -75.61915690102107,
       latitude: 40.03178523327751,
       height: 1121.7432408693376,
     },
-    orientation: {
-      heading: 13.545497727639216,
-      pitch: -25.45946281708948,
-      roll: -0.000008662865451903576,
-    },
-  },
-  scene: {
-    atmosphere: {
-      lighting:{
-        mode:'light-source'
-      },
-      show: true,
-      fallbackAmbientLight: {
-        intensity: 0.9
-      }
-    },
-    clouds: {
-      show: false
-    },
+    heading: 13.545497727639216,
+    pitch: -25.45946281708948,
+    roll: -0.000008662865451903576,
   },
 })
 
 ;(window as any).viewer = viewer
+
+const rtcUniforms = new RTCAutoUniforms(viewer.camera.raw)
+const offRtcUpdate = viewer.on("preRender", () => {
+  rtcUniforms.update()
+})
 
 const loader = new GLTFLoader()
 const locationReadout = mountLocationReadout(viewer, {
@@ -130,7 +141,7 @@ function waitForBrowserPaint() {
 
 async function initializeMixedSamplingScene() {
   setStatus(t({ zh: "正在加载 CesiumGS Discrete LOD 3D Tiles...", en: "Loading CesiumGS Discrete LOD 3D Tiles..." }))
-  tilesetLayer = viewer.tilesets.add({
+  tilesetLayer = viewer.scene.tilesets.add({
     source: {
       type: "url",
       url: MIXED_TILESET_URL,
@@ -163,11 +174,11 @@ async function createHorseHerd() {
 
   setStatus(t({ zh: "已生成 {n} 个候选点，正在用 source: all 采样混合高度...", en: "Generated {n} candidates; sampling mixed heights with source: all..." }, { n: placements.length }))
 
-  let sampledPositions: Awaited<ReturnType<typeof viewer.sampleHeightMostDetailed>>
+  let sampledPositions: Awaited<ReturnType<typeof viewer.scene.sampleHeightMostDetailed>>
   const samplingTimerLabel = `[Tellux] mixed-height-sampling-horses sampleHeightMostDetailed source=all ${placements.length} points`
   console.time(samplingTimerLabel)
   try {
-    sampledPositions = await viewer.sampleHeightMostDetailed(
+    sampledPositions = await viewer.scene.sampleHeightMostDetailed(
       placements.map((point) => [point.longitude, point.latitude] as const),
       {
         source: "all",
@@ -194,7 +205,7 @@ async function createHorseHerd() {
   const sampledPlacements = placements
     .map((placement, index) => {
       const sampled = sampledPositions[index]
-      return sampled === undefined ? null : { placement, height: sampled }
+      return sampled === null ? null : { placement, height: sampled }
     })
     .filter((item): item is { placement: PlacementPoint; height: number } =>
       Boolean(item)
@@ -267,20 +278,19 @@ async function buildHorseHerd(
   const matrix = new THREE.Matrix4()
   const scaleMatrix = new THREE.Matrix4()
   const color = new THREE.Color()
-  const rtcHandle = tellux.applyRTCInstancing(
-    instancedMesh,
-    viewer.hism.rtcUniforms
-  )
+  const rtcHandle = applyRTCInstancing(instancedMesh, rtcUniforms)
 
   sampledPlacements.forEach(({ placement, height }, index) => {
-    viewer.cartographicToMatrix4(
+    // D2 局部坐标约定：+X 东、+Y 上、-Z 北。Horse.glb 朝向局部 +Z，故航向角补 180° 保持与原北向基准一致。
+    // D2 local frame: +X East, +Y Up, -Z North. Horse.glb faces local +Z, so add 180° to keep the original heading.
+    viewer.coordinates.getLocalToWorldMatrix(
       [placement.longitude, placement.latitude, height + 0.08],
-      { heading: placement.heading },
+      { heading: placement.heading + 180 },
       matrix
     )
     scaleMatrix.makeScale(placement.scale, placement.scale, placement.scale)
     matrix.multiply(scaleMatrix)
-    tellux.setRTCMatrixAt(instancedMesh, index, matrix)
+    setRTCMatrixAt(instancedMesh, index, matrix)
     color.setHSL(placement.colorHue / 360, 0.46, 0.64)
     instancedMesh.setColorAt(index, color)
   })
@@ -566,6 +576,7 @@ setActionsDisabled(true)
 window.addEventListener("beforeunload", () => {
   generationToken += 1
   cancelAnimationFrame(animationFrame)
+  offRtcUpdate()
   herd?.dispose()
   tilesetLayer?.remove()
   locationReadout.destroy()

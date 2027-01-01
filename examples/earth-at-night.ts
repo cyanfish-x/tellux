@@ -1,4 +1,4 @@
-import tellux, { type ImageryLayerSourceOptions } from "../src"
+import { Viewer, type ImageryLayerSourceOptions } from "../src"
 import { bootExampleI18n, t } from "./i18n"
 import { createTelluxPanel, type TelluxPanel } from "./example-panel-leva"
 import { exampleMapServiceConfig, defaultCesiumIonToken } from "./shared"
@@ -29,63 +29,63 @@ const dayOverlays = exampleMapServiceConfig.createOverlays().map((layer, index) 
 const initialClockTime = new Date()
 initialClockTime.setUTCHours(12, 0, 0, 0)
 
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   clock: {
     currentTime: initialClockTime,
     shouldAnimate: true,
     multiplier: 3600,
   },
-  terrain: exampleMapServiceConfig.createTerrainOptions(),
-  overlays: [
-    ...dayOverlays,
-    ...(nightSource
-      ? [
-          {
-            id: "night",
-            name: "Night lights",
-            source: nightSource,
-            style: { dayOpacity: 0 },
-          },
-        ]
-      : []),
-  ],
-  camera: {
-    destination: {
-      longitude: 20,
-      latitude: 20,
-      height: 18000000,
-    },
-    orientation: {
-      heading: 0,
-      pitch: -90,
-    },
-    projection: {
-      far: 40000000,
-    },
-  },
   scene: {
-    atmosphere: {
+    globe: {
+      terrain: exampleMapServiceConfig.createTerrainOptions(),
+    },
+    overlays: [
+      ...dayOverlays,
+      ...(nightSource
+        ? [
+            {
+              id: "night",
+              name: "Night lights",
+              source: nightSource,
+              style: { dayOpacity: 0 },
+            },
+          ]
+        : []),
+    ],
+    environment: {
       lighting: {
         mode: "light-source",
-      },
-      night: {
-        enabled: true,
-        moonLight: true,
+        night: {
+          enabled: true,
+          moonLight: true,
+        },
       },
       sky: {
         stars: {
           show: true,
         },
       },
+      clouds: {
+        show: false,
+      },
     },
-    clouds: {
-      show: false,
+  },
+  camera: {
+    position: {
+      longitude: 20,
+      latitude: 20,
+      height: 18000000,
+    },
+    heading: 0,
+    pitch: -90,
+    projection: {
+      far: 40000000,
     },
   },
 })
 
-const dayLayer = viewer.overlays.get("day")
-const nightLayer = viewer.overlays.get("night")
+const dayLayer = viewer.scene.overlays.get("day")
+const nightLayer = viewer.scene.overlays.get("night")
 ;(window as any).viewer = viewer
 
 const overlaySchema = () =>

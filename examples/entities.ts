@@ -1,4 +1,4 @@
-import tellux from "../src"
+import { Viewer } from "../src"
 import { bootExampleI18n, t } from "./i18n"
 import { createTelluxPanel, type TelluxPanel } from "./example-panel-leva"
 import { exampleMapServiceConfig } from "./shared"
@@ -16,35 +16,37 @@ const FOCUS_LONGITUDE = 121.4737
 const FOCUS_LATITUDE = 31.2304
 const SURFACE_OFFSET = 50
 
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   clock: { currentTime: "2026-03-20T04:00:00Z", shouldAnimate: false },
-  terrain: exampleMapServiceConfig.createTerrainOptions(),
-  overlays: exampleMapServiceConfig.createOverlays(),
+  scene: {
+    globe: {
+      terrain: exampleMapServiceConfig.createTerrainOptions(),
+    },
+    overlays: exampleMapServiceConfig.createOverlays(),
+    environment: {
+      atmosphere: {
+        show: true,
+      },
+      lighting: {
+        mode: "light-source",
+        ambient: {
+          intensity: 0.8,
+        },
+      },
+      clouds: {
+        show: false,
+      },
+    },
+  },
   camera: {
-    destination: {
+    position: {
       longitude: 121.47150658039027,
       latitude: 31.213287073562483,
       height: 2064.8970060099077,
     },
-    orientation: {
-      heading: 7.57778279899678,
-      pitch: -47.26511725121502,
-      roll: -0.000010753896468325056,
-    },
-  },
-  scene: {
-    atmosphere: {
-      show: true,
-      lighting: {
-        mode: "light-source",
-      },
-      fallbackAmbientLight: {
-        intensity: 0.8,
-      },
-    },
-    clouds: {
-      show: false,
-    },
+    heading: 7.57778279899678,
+    pitch: -47.26511725121502,
+    roll: -0.000010753896468325056,
   },
 })
 
@@ -64,7 +66,7 @@ const pointPositions: Array<[number, number, string]> = [
 ]
 
 pointPositions.forEach(([longitude, latitude, label], index) => {
-  viewer.entities.add({
+  viewer.scene.entities.add({
     id: `point-${index}`,
     position: [longitude, latitude, SURFACE_OFFSET],
     point: {
@@ -80,7 +82,7 @@ const polylinePositions = pointPositions.map(
   ([longitude, latitude]) =>
     [longitude, latitude, SURFACE_OFFSET] as [number, number, number]
 )
-viewer.entities.add({
+viewer.scene.entities.add({
   id: "route-polyline",
   polyline: {
     positions: polylinePositions,
@@ -90,7 +92,7 @@ viewer.entities.add({
   properties: { kind: "polyline", label: t({ zh: "游览路径", en: "Tour route" }) },
 })
 
-viewer.entities.add({
+viewer.scene.entities.add({
   id: "zone-polygon",
   polygon: {
     positions: [
@@ -107,7 +109,7 @@ viewer.entities.add({
   properties: { kind: "polygon", label: t({ zh: "规划区块", en: "Planning zone" }) },
 })
 
-viewer.entities.add({
+viewer.scene.entities.add({
   id: "block-extruded",
   polygon: {
     positions: [
@@ -141,8 +143,8 @@ const entitiesSchema = () =>
       hint: {
         type: "hint" as const,
         value: t({
-          zh: "通过 viewer.entities.add() 绘制点、折线、多边形和拉伸体块。",
-          en: "Draw points, polylines, polygons and extruded blocks via viewer.entities.add().",
+          zh: "通过 viewer.scene.entities.add() 绘制点、折线、多边形和拉伸体块。",
+          en: "Draw points, polylines, polygons and extruded blocks via viewer.scene.entities.add().",
         }),
       },
       points: {
@@ -159,7 +161,7 @@ const entitiesSchema = () =>
       },
       clear: {
         onClick: () => {
-          viewer.entities.removeAll()
+          viewer.scene.entities.removeAll()
           setStatus(t({ zh: "已清空所有实体。", en: "All entities cleared." }))
         },
         label: t({ zh: "清空实体", en: "Clear entities" }),
@@ -196,7 +198,7 @@ function bindPanelInteractions(
       void controls.display.points
       const visible = controls.display.points
       pointPositions.forEach((_, index) => {
-        const entity = viewer.entities.getById(`point-${index}`)
+        const entity = viewer.scene.entities.get(`point-${index}`)
         if (entity) entity.show = visible
       })
       setStatus(
@@ -215,7 +217,7 @@ function bindPanelInteractions(
   cleanups.push(
     controls.effect(() => {
       void controls.display.polyline
-      const entity = viewer.entities.getById("route-polyline")
+      const entity = viewer.scene.entities.get("route-polyline")
       if (entity) entity.show = controls.display.polyline
     })
   )
@@ -224,8 +226,8 @@ function bindPanelInteractions(
     controls.effect(() => {
       void controls.display.polygon
       const visible = controls.display.polygon
-      const zone = viewer.entities.getById("zone-polygon")
-      const block = viewer.entities.getById("block-extruded")
+      const zone = viewer.scene.entities.get("zone-polygon")
+      const block = viewer.scene.entities.get("block-extruded")
       if (zone) zone.show = visible
       if (block) block.show = visible
       setStatus(
@@ -254,14 +256,13 @@ panel = createTelluxPanel(entitiesSchema, {
 })
 
 viewer.on("click", (event) => {
-  const pickedEntity =
-    event.pick?.type === "entity" ? event.pick.entity : null
-  if (!pickedEntity) {
+  const hit = viewer.pick(event.screenPosition, { layers: ["entity"] })
+  const entity = hit?.type === "entity" ? hit.target : null
+  if (!entity) {
     setPickReadout(t({ zh: "未命中实体", en: "No entity hit" }))
     return
   }
 
-  const { entity } = pickedEntity
   const label = (entity.properties.label as string) ?? entity.id
   const kind = (entity.properties.kind as string) ?? "unknown"
   setPickReadout(

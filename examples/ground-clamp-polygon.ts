@@ -1,4 +1,4 @@
-import tellux from "../src"
+import { Viewer } from "../src"
 import { bootExampleI18n, t } from "./i18n"
 import { createTelluxPanel, type TelluxPanel } from "./example-panel-leva"
 import { exampleMapServiceConfig } from "./shared"
@@ -24,35 +24,37 @@ const CONCAVE_RING: Array<[number, number]> = [
 const REFERENCE_HEIGHT = 2200
 const REFERENCE_OFFSET_LON = 0.06
 
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   clock: { currentTime: "2026-03-20T19:00:00Z", shouldAnimate: false },
-  terrain: exampleMapServiceConfig.createTerrainOptions(),
-  overlays: exampleMapServiceConfig.createOverlays(),
+  scene: {
+    globe: {
+      terrain: exampleMapServiceConfig.createTerrainOptions(),
+    },
+    overlays: exampleMapServiceConfig.createOverlays(),
+    environment: {
+      atmosphere: {
+        show: true,
+      },
+      lighting: {
+        mode: "light-source",
+        ambient: {
+          intensity: 0.85,
+        },
+      },
+      clouds: {
+        show: false,
+      },
+    },
+  },
   camera: {
-    destination: {
+    position: {
       longitude: -112.1,
       latitude: 36.0,
       height: 6500,
     },
-    orientation: {
-      heading: 352,
-      pitch: -32,
-      roll: 0,
-    },
-  },
-  scene: {
-    atmosphere: {
-      show: true,
-      lighting: {
-        mode: "light-source",
-      },
-      fallbackAmbientLight: {
-        intensity: 0.85,
-      },
-    },
-    clouds: {
-      show: false,
-    },
+    heading: 352,
+    pitch: -32,
+    roll: 0,
   },
 })
 
@@ -62,7 +64,7 @@ const locationReadout = mountLocationReadout(viewer, {
   parent: container.parentElement ?? document.body,
 })
 
-viewer.entities.add({
+viewer.scene.entities.add({
   id: "clamp-zone",
   polygon: {
     positions: CONCAVE_RING.map(([longitude, latitude]) => [longitude, latitude, 0] as const),
@@ -72,7 +74,7 @@ viewer.entities.add({
   properties: { kind: "clamp", label: t({ zh: "贴地面", en: "Clamped polygon" }) },
 })
 
-viewer.entities.add({
+viewer.scene.entities.add({
   id: "reference-zone",
   polygon: {
     positions: CONCAVE_RING.map(
@@ -139,7 +141,7 @@ function bindPanelInteractions(
   cleanups.push(
     controls.effect(() => {
       void controls.display.clamp
-      const entity = viewer.entities.getById("clamp-zone")
+      const entity = viewer.scene.entities.get("clamp-zone")
       if (entity) entity.show = controls.display.clamp
     })
   )
@@ -147,7 +149,7 @@ function bindPanelInteractions(
   cleanups.push(
     controls.effect(() => {
       void controls.display.reference
-      const entity = viewer.entities.getById("reference-zone")
+      const entity = viewer.scene.entities.get("reference-zone")
       if (entity) entity.show = controls.display.reference
     })
   )

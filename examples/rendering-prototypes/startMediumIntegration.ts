@@ -195,7 +195,7 @@ export function startMediumIntegration(viewer: Viewer) {
     clock: viewer.clock.currentTime.toISOString(),
     physicalState: { camera: viewer.camera.raw.matrixWorld.toArray(), projection: viewer.camera.raw.projectionMatrix.toArray(),
       weather: clouds.localWeatherOffset.toArray(), shape: clouds.shapeOffset.toArray(), detail: clouds.shapeDetailOffset.toArray(),
-      sun: cloudMaterial.uniforms.sunDirection.value.toArray(), coverage: clouds.coverage, quality: viewer.scene.clouds.quality ?? 'default',
+      sun: cloudMaterial.uniforms.sunDirection.value.toArray(), coverage: clouds.coverage, quality: viewer.scene.environment.clouds.quality ?? 'default',
       cloudSampling: ['maxIterationCount', 'minStepSize', 'maxStepSize', 'minDensity', 'minExtinction', 'minTransmittance', 'maxIterationCountToSun', 'mipLevelScale'].map(name => [name, cloudMaterial.uniforms[name]?.value]) },
     weatherMotion: 'frozen; local sampling jitter fixed to 0.5',
     dependencies: { three: THREE.REVISION, atmosphere: '0.19.1', clouds: '0.7.6' },
@@ -267,6 +267,11 @@ export function startMediumIntegration(viewer: Viewer) {
   }
   window.addEventListener('pagehide', dispose)
   Object.assign(window, { viewer, mediumIntegration: { report, verify, dispose, hasFrameSamples } })
-  viewer.flyToTarget({ longitude: 0, latitude: 0, height: 2500 }, { offset: { heading: 0, pitch: 5, distance: 5000 }, duration: 0 })
+  viewer.camera.flyTo({
+    position: { longitude: 0, latitude: 0, height: 2500 },
+    heading: 0,
+    pitch: 5,
+    duration: 0,
+  })
   raf = requestAnimationFrame(tick)
 }

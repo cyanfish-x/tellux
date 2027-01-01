@@ -5,6 +5,7 @@ import {
   detectOptionalRuntimeBindings,
   LOCAL_MEADOW_RUNTIME_BINDING_NAMES,
   THREEJS_INTEROP_RUNTIME_BINDING_NAMES,
+  THREE_RUNTIME_BINDING_NAMES,
   WATER_AREA_RUNTIME_BINDING_NAMES
 } from './runtime-bindings'
 
@@ -18,8 +19,8 @@ describe('Sandcastle optional runtime bindings', () => {
   })
   it('keeps ordinary examples on the base runner graph', () => {
     expect(detectOptionalRuntimeBindings(`
-      import tellux from "../src"
-      const viewer = new tellux.Viewer(document.body)
+      import { Viewer } from "../src"
+      const viewer = await Viewer.create(document.body)
     `)).toEqual({
       gaussianSplat: false,
       hism: false,
@@ -27,7 +28,15 @@ describe('Sandcastle optional runtime bindings', () => {
       waterArea: false,
       threejsInterop: false,
       localMeadow: false,
+      three: false,
     })
+  })
+
+  it('detects tellux/three runtime bindings independently', () => {
+    for (const name of THREE_RUNTIME_BINDING_NAMES) {
+      expect(detectOptionalRuntimeBindings(`const x = ${name}`).three).toBe(true)
+    }
+    expect(detectOptionalRuntimeBindings('const viewer = await Viewer.create(el)').three).toBe(false)
   })
 
   it('detects dedicated Gaussian, Tree, and HISM capabilities independently', () => {

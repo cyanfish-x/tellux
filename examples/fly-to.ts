@@ -1,8 +1,7 @@
-﻿import tellux from "../src"
+﻿import { Viewer, type CameraFlyToOptions } from "../src"
 import { bootExampleI18n, t } from "./i18n"
 import { createTelluxPanel, type TelluxPanel } from "./example-panel-leva"
 import { exampleMapServiceConfig, getTokenNoticeMessage } from "./shared"
-import type { CameraFlyToOptions } from "../src"
 
 bootExampleI18n()
 
@@ -105,25 +104,27 @@ if (!(container instanceof HTMLElement)) {
   throw new Error("Viewer container not found.")
 }
 
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   clock: { currentTime: "2026-03-20T05:00:00Z", shouldAnimate: false },
-  terrain: exampleMapServiceConfig.createTerrainOptions(),
-  overlays: exampleMapServiceConfig.createOverlays(),
+  scene: {
+    globe: {
+      terrain: exampleMapServiceConfig.createTerrainOptions(),
+    },
+    overlays: exampleMapServiceConfig.createOverlays(),
+    environment: {
+      clouds: {
+        coverage: 0.2,
+      },
+    },
+  },
   camera: {
-    destination: {
+    position: {
       longitude: 103,
       latitude: 30,
       height: 1500000,
     },
-    orientation: {
-      heading: 0,
-      pitch: -32,
-    },
-  },
-  scene: {
-    clouds: {
-      coverage: 0.2,
-    },
+    heading: 0,
+    pitch: -32,
   },
 })
 
@@ -448,17 +449,17 @@ let suppressCameraApply = false
 function syncPanelFromCamera(
   currentPanel: TelluxPanel<ReturnType<typeof flyToSchema>>
 ) {
-  const state = viewer.camera.getState()
+  const view = viewer.camera.getView()
   const fov = viewer.camera.raw.fov
   const camera = currentPanel.controls.camera
   suppressCameraApply = true
   camera.fov = roundTo(fov, 2)
   camera.focalLength = roundTo(fovToFocalLength(fov), 2)
-  camera.heading = roundTo(wrapHeading(state.orientation.heading), 2)
-  camera.pitch = roundTo(state.orientation.pitch, 2)
-  camera.height = roundTo(state.destination.height, 1)
-  camera.longitude = `${state.destination.longitude.toFixed(6)}°`
-  camera.latitude = `${state.destination.latitude.toFixed(6)}°`
+  camera.heading = roundTo(wrapHeading(view.heading), 2)
+  camera.pitch = roundTo(view.pitch, 2)
+  camera.height = roundTo(view.position.height, 1)
+  camera.longitude = `${view.position.longitude.toFixed(6)}°`
+  camera.latitude = `${view.position.latitude.toFixed(6)}°`
   suppressCameraApply = false
 }
 
@@ -487,26 +488,24 @@ function applyCameraFromPanel(
     suppressCameraApply = false
   }
 
-  const state = viewer.camera.getState()
+  const view = viewer.camera.getView()
   const nextHeading = wrapHeading(camera.heading)
   const poseChanged =
-    !valuesClose(nextHeading, wrapHeading(state.orientation.heading), 0.05) ||
-    !valuesClose(camera.pitch, state.orientation.pitch, 0.05) ||
-    !valuesClose(camera.height, state.destination.height, Math.max(1, Math.abs(state.destination.height) * 1e-4))
+    !valuesClose(nextHeading, wrapHeading(view.heading), 0.05) ||
+    !valuesClose(camera.pitch, view.pitch, 0.05) ||
+    !valuesClose(camera.height, view.position.height, Math.max(1, Math.abs(view.position.height) * 1e-4))
 
   if (!poseChanged) return
 
   viewer.camera.setView({
-    destination: {
-      longitude: state.destination.longitude,
-      latitude: state.destination.latitude,
+    position: {
+      longitude: view.position.longitude,
+      latitude: view.position.latitude,
       height: camera.height,
     },
-    orientation: {
-      heading: nextHeading,
-      pitch: camera.pitch,
-      roll: state.orientation.roll,
-    },
+    heading: nextHeading,
+    pitch: camera.pitch,
+    roll: view.roll,
   })
 }
 

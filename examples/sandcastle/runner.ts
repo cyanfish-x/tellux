@@ -1,4 +1,8 @@
-import tellux, { createWindSwayLeavesMaterial } from "../../src"
+import tellux, {
+  AtmosphereLightingMode,
+  Viewer,
+  preloadFontMsdfAtlas,
+} from "../../src"
 import * as THREE from "three"
 import { TilesRenderer } from "3d-tiles-renderer"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
@@ -9,6 +13,7 @@ import {
   HISM_RUNTIME_BINDING_NAMES,
   LOCAL_MEADOW_RUNTIME_BINDING_NAMES,
   THREEJS_INTEROP_RUNTIME_BINDING_NAMES,
+  THREE_RUNTIME_BINDING_NAMES,
   WATER_AREA_RUNTIME_BINDING_NAMES,
   detectOptionalRuntimeBindings,
 } from "./runtime-bindings"
@@ -170,12 +175,18 @@ async function executeExampleScript(source: string) {
     env: { ...import.meta.env },
     url: window.location.href,
   }
-  const execute = new Function(
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as new (
+    ...args: string[]
+  ) => (...values: unknown[]) => Promise<unknown>
+  const execute = new AsyncFunction(
     "startRefractionMedium",
     "startMediumCoverage",
     "startMediumIntegration",
     "startRenderingPrototype",
     "tellux",
+    "Viewer",
+    "AtmosphereLightingMode",
+    "preloadFontMsdfAtlas",
     "THREE",
     "TilesRenderer",
     ...GAUSSIAN_SPLAT_RUNTIME_BINDING_NAMES,
@@ -199,7 +210,6 @@ async function executeExampleScript(source: string) {
     "SYMBOL_ICON_URLS",
     "showExampleMessage",
     "ExampleMessage",
-    "createWindSwayLeavesMaterial",
     "exampleMapServiceConfig",
     "CESIUM_ION_WORLD_TERRAIN_ASSET_ID",
     "HISM_DEMO_CENTER",
@@ -215,17 +225,21 @@ async function executeExampleScript(source: string) {
     ...WATER_AREA_RUNTIME_BINDING_NAMES,
     ...THREEJS_INTEROP_RUNTIME_BINDING_NAMES,
     ...LOCAL_MEADOW_RUNTIME_BINDING_NAMES,
+    ...THREE_RUNTIME_BINDING_NAMES,
     "t",
     "bootExampleI18n",
     "__sandcastleImportMeta",
     `"use strict";\n${transformExampleScript(source)}\n//# sourceURL=tellux-sandcastle-example.js`
   )
-  execute(
+  await execute(
     refractionModule?.startRefractionMedium,
     coverageModule?.startMediumCoverage,
     mediumModule?.startMediumIntegration,
     prototypeModule?.startRenderingPrototype,
     tellux,
+    Viewer,
+    AtmosphereLightingMode,
+    preloadFontMsdfAtlas,
     THREE,
     TilesRenderer,
     ...GAUSSIAN_SPLAT_RUNTIME_BINDING_NAMES.map(name => optionalBindings.gaussianSplat[name]),
@@ -249,7 +263,6 @@ async function executeExampleScript(source: string) {
     symbolIconsModule?.SYMBOL_ICON_URLS,
     messageModule?.showExampleMessage,
     messageModule?.ExampleMessage,
-    createWindSwayLeavesMaterial,
     sharedModule?.exampleMapServiceConfig,
     mapConfigModule?.CESIUM_ION_WORLD_TERRAIN_ASSET_ID,
     ...HISM_RUNTIME_BINDING_NAMES.map(
@@ -263,6 +276,9 @@ async function executeExampleScript(source: string) {
     ),
     ...LOCAL_MEADOW_RUNTIME_BINDING_NAMES.map(
       (name) => optionalBindings.localMeadow[name]
+    ),
+    ...THREE_RUNTIME_BINDING_NAMES.map(
+      (name) => optionalBindings.three[name]
     ),
     t,
     bootExampleI18nInRunner,
@@ -279,6 +295,7 @@ async function loadOptionalRuntimeBindings(source: string) {
     waterAreaModule,
     threejsInteropModule,
     localMeadowModule,
+    threeModule,
   ] =
     await Promise.all([
       required.gaussianSplat
@@ -298,6 +315,9 @@ async function loadOptionalRuntimeBindings(source: string) {
         : null,
       required.localMeadow
         ? import("../atmosphere-local-meadow/sandcastleBindings")
+        : null,
+      required.three
+        ? import("../../src/three")
         : null,
     ])
 
@@ -326,6 +346,12 @@ async function loadOptionalRuntimeBindings(source: string) {
       Pick<
         typeof import("../atmosphere-local-meadow/sandcastleBindings"),
         (typeof LOCAL_MEADOW_RUNTIME_BINDING_NAMES)[number]
+      >
+    >,
+    three: (threeModule ?? {}) as Partial<
+      Pick<
+        typeof import("../../src/three"),
+        (typeof THREE_RUNTIME_BINDING_NAMES)[number]
       >
     >,
   }

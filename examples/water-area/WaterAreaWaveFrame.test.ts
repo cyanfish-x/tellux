@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PerspectiveCamera } from 'three'
-import { Camera } from '../../src/Camera'
+import { createCamera } from '../../src/Camera'
 import ts from 'typescript'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,12 +11,12 @@ import {
 } from './WaterAreaWaveFrame'
 
 describe('createWaterAreaWaveFrame', () => {
-  it('accepts the current CameraState destination and produces finite coordinates', () => {
-    const state = new Camera(new PerspectiveCamera()).getState()
-    const origin = resolveWaterAreaWaveOrigin(undefined, state.destination)
+  it('accepts the current CameraView position and produces finite coordinates', () => {
+    const view = createCamera(new PerspectiveCamera()).getView()
+    const origin = resolveWaterAreaWaveOrigin(undefined, view.position)
     const frame = createWaterAreaWaveFrame(origin.longitude, origin.latitude)
     expect(frame.originECEF.toArray().every(Number.isFinite)).toBe(true)
-    expect(origin).toEqual({ longitude: state.destination.longitude, latitude: state.destination.latitude })
+    expect(origin).toEqual({ longitude: view.position.longitude, latitude: view.position.latitude })
   })
 
   it('type-checks the actual demo camera-state call site', () => {

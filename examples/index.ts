@@ -121,7 +121,7 @@ async function mountHeroGlobe(
 ) {
   // 推迟加载引擎：index.ts 的静态依赖只含门户壳，DOMContentLoaded 不必等 200+ 个 src 模块。
   // Load the engine after the portal shell: static imports stay on the page chrome, so DCL does not wait for 200+ src modules.
-  const { default: tellux } = await import("../src")
+  const { Viewer } = await import("../src")
 
   const hideGlobeLoader = () => {
     if (!(globeLoader instanceof HTMLElement) || globeLoader.dataset.hidden === "true") {
@@ -137,53 +137,75 @@ async function mountHeroGlobe(
     window.setTimeout(settle, 600)
   }
 
-  const viewer = new tellux.Viewer(globeContainer, {
+  const viewer = await Viewer.create(globeContainer, {
     clock: {
       currentTime: initialClockTime,
       shouldAnimate: false,
     },
-    overlays: [
-      {
-        name: "NASA Blue Marble",
-        source: NASA_BLUE_MARBLE_IMAGERY_SOURCE,
-      },
-    ],
-    camera: {
-      "destination": {
-        "longitude": 78.96611913690175,
-        "latitude": 28.20950857033016,
-        "height": 11660797.98287715
-      },
-      "orientation": {
-        "heading": -105.80271552841911,
-        "pitch": -88.51839779588111,
-        "roll": 99.97578420733487
-      }
-    },
     scene: {
-      atmosphere: {
-        show: true,
+      overlays: [
+        {
+          name: "NASA Blue Marble",
+          source: NASA_BLUE_MARBLE_IMAGERY_SOURCE,
+        },
+      ],
+      environment: {
+        atmosphere: {
+          show: true,
+        },
+        clouds: {
+          show: false,
+          coverage: 0.35,
+          layer: {
+            altitude: 1500,
+            height: 650,
+          },
+        },
       },
-      clouds: {
-        show: false,
-        coverage: 0.35,
+    },
+    camera: {
+      position: {
+        longitude: 78.96611913690175,
+        latitude: 28.20950857033016,
+        height: 11660797.98287715,
       },
+      heading: -105.80271552841911,
+      pitch: -88.51839779588111,
+      roll: 99.97578420733487,
     },
     renderer: {
       resolutionScale: Math.min(window.devicePixelRatio, 1.5),
     },
   })
 
-  viewer.scene.clouds.layer.altitude = 1500
-  viewer.scene.clouds.layer.height = 650
-    ; (window as any).viewer = viewer
-    ; (window as any).portalViewer = viewer
+  ;(window as any).viewer = viewer
+  ;(window as any).portalViewer = viewer
 
-  // Viewer 构造后双 rAF：等首帧把 canvas 画上再淡出新月 loading。
-  // Double rAF after Viewer construction: fade out the crescent loader once the first canvas frame has been painted.
-  requestAnimationFrame(() => {
-    requestAnimationFrame(hideGlobeLoader)
-  })
+  const firstRenderController = new AbortController()
+  const firstRenderTimeoutId = window.setTimeout(() => {
+    firstRenderController.abort()
+  }, 15000)
+
+  const handleBeforeUnload = () => {
+    window.clearTimeout(firstRenderTimeoutId)
+    firstRenderController.abort()
+    cancelResumeTimer()
+    stopAutoRotate()
+    viewer.destroy()
+  }
+  window.addEventListener("beforeunload", handleBeforeUnload)
+
+  // 等待首帧合格提交后再淡出新月 loading；超时或销毁时兜底清理。
+  // Wait for the qualified firstRender milestone before fading out the crescent loader.
+  void viewer
+    .when("firstRender", { signal: firstRenderController.signal })
+    .catch(() => {
+      // 超时或卸载中止时仍收起 loading，避免遮罩永久停留。
+    })
+    .finally(() => {
+      window.clearTimeout(firstRenderTimeoutId)
+      hideGlobeLoader()
+    })
 
   // Hero 地球自转：相机经度持续推进，陆地依次滚过视场。
   // 触发规则：用户开始操作相机（拖拽 / 缩放，含滚轮）时立即停转，松手 AUTO_ROTATE_RESUME_DELAY 毫秒后恢复；
@@ -199,7 +221,7 @@ async function mountHeroGlobe(
   // so setView cleanly owns the camera; while interacting the rAF is stopped and controls fully owns it.
   let autoRotateFrameId: number | null = null
   let resumeTimerId: ReturnType<typeof setTimeout> | null = null
-  let autoLongitude = viewer.camera.getState().destination.longitude
+  let autoLongitude = viewer.camera.getView().position.longitude
   let lastFrameTime = 0
 
   const tickAutoRotate = (now: number) => {
@@ -217,10 +239,12 @@ async function mountHeroGlobe(
         autoLongitude += AUTO_ROTATE_SPEED_DEG_PER_SEC * deltaTime
         // 只推进经度，其余视角参数从当前状态读回，保持高度/俯仰/朝向稳定。
         // Advance longitude only; read the rest back from the current state to keep height/pitch/heading stable.
-        const state = viewer.camera.getState()
+        const view = viewer.camera.getView()
         viewer.camera.setView({
-          destination: { ...state.destination, longitude: autoLongitude },
-          orientation: state.orientation,
+          position: { ...view.position, longitude: autoLongitude },
+          heading: view.heading,
+          pitch: view.pitch,
+          roll: view.roll,
         })
       }
     }
@@ -253,26 +277,20 @@ async function mountHeroGlobe(
       resumeTimerId = null
       // 从用户操作后的当前位置续转，避免跳回自转离开时的经度。
       // Resume from wherever the user left the camera instead of snapping back to the longitude when rotation paused.
-      autoLongitude = viewer.camera.getState().destination.longitude
+      autoLongitude = viewer.camera.getView().position.longitude
       startAutoRotate()
     }, AUTO_ROTATE_RESUME_DELAY)
   }
 
   // 用户开始操作相机（拖拽 / 缩放，含滚轮）→ 立即停转并取消挂起的恢复。
   // The user starts interacting (drag / zoom, including wheel) → stop now and cancel any pending resume.
-  viewer.controls.addEventListener("start", () => {
+  viewer.camera.controls.addEventListener("start", () => {
     cancelResumeTimer()
     stopAutoRotate()
   })
   // 用户停止操作 → 延时恢复自转。
   // The user releases → resume after a grace period.
-  viewer.controls.addEventListener("end", scheduleResume)
+  viewer.camera.controls.addEventListener("end", scheduleResume)
 
   startAutoRotate()
-
-  window.addEventListener("beforeunload", () => {
-    cancelResumeTimer()
-    stopAutoRotate()
-    viewer.destroy()
-  })
 }

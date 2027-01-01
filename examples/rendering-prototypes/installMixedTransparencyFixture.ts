@@ -29,8 +29,8 @@ export function installMixedTransparencyFixture(viewer:Viewer) {
 
 /** 将真实数据移到地平线并加入镂空遮挡物；只供验收。 Moves real data across the horizon with a cutout occluder, for acceptance only. */
 export function installHorizonFixture(viewer:Viewer) {
-  const scene=viewer.scene.raw,camera=viewer.camera.raw,state=viewer.camera.getState()
-  viewer.camera.setView({...state,destination:{...state.destination,height:200},orientation:{...state.orientation,pitch:0}})
+  const scene=viewer.scene.raw,camera=viewer.camera.raw,state=viewer.camera.getView()
+  viewer.camera.setView({...state,position:{...state.position,height:200},pitch:0})
   scene.updateMatrixWorld();camera.updateMatrixWorld()
   const bounds=new THREE.Box3(),roots=new Set<THREE.Object3D>()
   scene.traverseVisible(object=>{

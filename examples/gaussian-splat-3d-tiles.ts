@@ -1,4 +1,4 @@
-import tellux from "../src"
+import { Viewer } from "../src"
 import * as THREE from "three"
 import { SplatColorTransform, getSparkRendererForScene, stabilizeSplatRaycast } from "./gaussian-splat/sandcastleBindings"
 import { TilesRenderer } from "3d-tiles-renderer"
@@ -41,41 +41,43 @@ if (!(container instanceof HTMLElement)) {
   throw new Error("Viewer container not found.")
 }
 
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   clock: {
     currentTime: "2026-03-20T22:30:00Z",
   },
   useDefaultRenderLoop: false,
-  terrain: exampleMapServiceConfig.createTerrainOptions(),
+  scene: {
+    globe: {
+      terrain: exampleMapServiceConfig.createTerrainOptions(),
+    },
+    overlays: exampleMapServiceConfig.createOverlays(),
+    environment: {
+      atmosphere: {
+        scattering: {
+          intensity: 0.35,
+        },
+      },
+      lighting: {
+        mode: "light-source",
+      },
+      clouds: {
+        show: false,
+      },
+    },
+  },
   camera: {
-    destination: {
+    position: {
       longitude: SAMPLE_VIEW.longitude,
       latitude: SAMPLE_VIEW.latitude,
       height: SAMPLE_VIEW.height,
     },
-    orientation: {
-      heading: SAMPLE_VIEW.heading,
-      pitch: SAMPLE_VIEW.pitch,
-      roll: SAMPLE_VIEW.roll,
-    },
-  },
-  overlays: exampleMapServiceConfig.createOverlays(),
-  scene: {
-    atmosphere: {
-      lighting: {
-        mode: "light-source",
-      },
-      scattering: {
-        intensity: 0.35,
-      },
-    },
-    clouds: {
-      show: false,
-    },
+    heading: SAMPLE_VIEW.heading,
+    pitch: SAMPLE_VIEW.pitch,
+    roll: SAMPLE_VIEW.roll,
   },
 })
 
-viewer.globe.material.mode = "standard"
+viewer.scene.globe.material.mode = "standard"
 
 ;(window as any).viewer = viewer
 
@@ -155,13 +157,18 @@ function flyToSource() {
   if (activeTileset) {
     const sphere = new THREE.Sphere()
     if (!activeTileset.getBoundingSphere(sphere)) return
-    viewer.flyToTarget(activeTileset, {
-      offset: { heading: 35, pitch: -26, distance: Math.max(20, sphere.radius * 2.5) },
+    viewer.camera.flyTo(activeTileset, {
+      heading: 35,
+      pitch: -26,
+      distance: Math.max(20, sphere.radius * 2.5),
       duration: 1.2,
     })
   } else if (splatRoot) {
-    viewer.flyToTarget(BUTTERFLY_ANCHOR, {
-      offset: { heading: 0, pitch: -15, distance: 25 }, duration: 1.2,
+    viewer.camera.flyTo({
+      position: BUTTERFLY_ANCHOR,
+      heading: 0,
+      pitch: -15,
+      duration: 1.2,
     })
   }
 }
@@ -175,8 +182,8 @@ function syncDisplay() {
   }
   if (splatRoot) splatRoot.visible = visible
   if (sparkRenderer) sparkRenderer.visible = visible
-  viewer.globe.show = globe
-  splatColors.update(viewer.postProcess.toneMapping.exposure, panel.controls.display.sourceColors)
+  viewer.scene.globe.show = globe
+  splatColors.update(viewer.effects.exposure.value, panel.controls.display.sourceColors)
 }
 
 async function loadSource() {
@@ -224,7 +231,7 @@ async function loadSource() {
       mesh.position.copy(center).multiplyScalar(-scale).applyQuaternion(mesh.quaternion)
       splatRoot = new THREE.Group()
       splatRoot.matrixAutoUpdate = false
-      splatRoot.matrix.copy(viewer.cartographicToMatrix4(BUTTERFLY_ANCHOR))
+      splatRoot.matrix.copy(viewer.coordinates.getLocalToWorldMatrix(BUTTERFLY_ANCHOR))
       splatRoot.add(mesh)
       // 高斯核是半透明的，保持 depthWrite:false；大气天空分支按覆盖率 alpha 叠在天空上。
       // Keep depthWrite false for translucent kernels; atmosphere composites coverage over sky.
@@ -279,7 +286,7 @@ async function loadSource() {
 }
 
 function frame(time: number) {
-  if (panel) splatColors.update(viewer.postProcess.toneMapping.exposure, panel.controls.display.sourceColors)
+  if (panel) splatColors.update(viewer.effects.exposure.value, panel.controls.display.sourceColors)
   const tileset = activeTileset
   if (tileset?.group.visible) {
     const request = generation

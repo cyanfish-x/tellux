@@ -270,6 +270,7 @@ export default defineConfig(({ mode }) => {
       proxy: exampleProxy,
     },
     build: {
+      target: "es2022",
       chunkSizeWarningLimit: 5600,
       rollupOptions: {
         input: htmlInputs,

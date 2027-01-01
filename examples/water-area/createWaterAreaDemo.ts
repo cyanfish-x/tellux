@@ -45,14 +45,14 @@ export function createWaterAreaDemo({
   optics = {},
   waveOrigin
 }: CreateWaterAreaDemoOptions): WaterAreaDemo {
-  if (viewer.renderer.type !== 'webgpu') {
+  if (viewer.renderer.backend !== 'webgpu') {
     throw new Error('Water Area requires a WebGPU viewer.')
   }
 
-  const tileset = viewer.globe.raw
+  const tileset = viewer.scene.globe.raw
   const resolvedWaveOrigin = resolveWaterAreaWaveOrigin(
     waveOrigin,
-    viewer.camera.getState().destination
+    viewer.camera.getView().position
   )
   const overlay = new WaterAreaTilesOverlay()
   const materialPlugin = new WaterAreaMaterialPlugin(

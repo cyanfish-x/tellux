@@ -6,13 +6,13 @@ import { LOCAL_LIGHTING_LAYER } from '../../src/rendering/localLighting'
 export async function verifyPipelineLighting(options: { customShader?: boolean } = {}) {
   const container = document.createElement('div')
   container.style.cssText='width:600px;height:400px';document.body.append(container)
-  const viewer = new Viewer(container, {useDefaultRenderLoop:false,
+  const viewer = await Viewer.create(container, {useDefaultRenderLoop:false,
     clock:{currentTime:new Date('2026-03-20T12:00:00Z'),shouldAnimate:false},
-    scene:{clouds:{show:false},atmosphere:{lighting:{mode:'post-process'}}},
-    postProcess:{smaa:{enabled:false},dithering:{enabled:false}},
+    scene:{environment:{clouds:{show:false},lighting:{mode:'post-process'}}},
+    effects:{antiAliasing:{mode:'none'},dithering:{enabled:false}},
   })
   const root = new THREE.Group();root.matrixAutoUpdate=false
-  root.matrix.copy(viewer.cartographicToMatrix4({longitude:0,latitude:0,height:200}))
+  root.matrix.copy(viewer.coordinates.getLocalToWorldMatrix({longitude:0,latitude:0,height:200}))
   const geometry=new THREE.BoxGeometry(450,1200,450)
   const material=options.customShader ? new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,
     vertexShader:'in vec3 position;uniform mat4 projectionMatrix;uniform mat4 modelViewMatrix;void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
@@ -27,7 +27,7 @@ void main(void) {
 float valueAfterMain(float x) { return x*2.0; }`,
   }):new THREE.MeshBasicMaterial({color:0x22ffff})
   const mesh=new THREE.Mesh(geometry,material);mesh.position.y=600;root.add(mesh);viewer.scene.raw.add(root)
-  viewer.flyToTarget({longitude:0,latitude:0,height:200},{offset:{heading:0,pitch:-3,distance:4000},duration:0})
+  void viewer.camera.flyTo({position:{longitude:0,latitude:0,height:200},heading:0,pitch:-3,duration:0})
   const renderer=viewer.renderer.raw as THREE.WebGLRenderer, gl=renderer.getContext()
   const internal=viewer as unknown as {
     atmosphere:{aerialPerspectiveEffect:{scatteringTexture:THREE.Texture|null}},
@@ -40,7 +40,7 @@ float valueAfterMain(float x) { return x*2.0; }`,
     for(let i=0;i<600&&!internal.atmosphere.aerialPerspectiveEffect.scatteringTexture;i++){viewer.render();await new Promise(requestAnimationFrame)}
     if(!internal.atmosphere.aerialPerspectiveEffect.scatteringTexture)throw Error('LUT timeout')
     for(const mode of (options.customShader?['light-source'] as const:['post-process','light-source'] as const))for(const local of [false,true])for(const hour of [12,18,0]) {
-      viewer.scene.atmosphere.lighting.mode=mode
+      viewer.scene.environment.lighting.mode=mode
       viewer.clock.currentTime=new Date(`2026-03-20T${String(hour).padStart(2,'0')}:00:00Z`)
       if(local)mesh.layers.enable(LOCAL_LIGHTING_LAYER);else mesh.layers.disable(LOCAL_LIGHTING_LAYER)
       internal.postProcessing.setHasLocalLighting(local)

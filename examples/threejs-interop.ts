@@ -1,4 +1,4 @@
-import tellux from "../src"
+import { Viewer } from "../src"
 import * as THREE from "three"
 import { bootExampleI18n, t } from "./i18n"
 import { exampleMapServiceConfig } from "./shared"
@@ -28,64 +28,66 @@ if (!(container instanceof HTMLElement)) {
 void main().catch((error) => console.error(error))
 
 async function main() {
-  const viewer = await tellux.Viewer.create(container, {
+  const viewer = await Viewer.create(container, {
     renderer: {
-      type: "webgpu",
+      backend: "webgpu",
     },
     clock: {
       currentTime: "2026-03-20T10:32:00Z",
     },
-    terrain: exampleMapServiceConfig.createTerrainOptions(),
-    overlays: exampleMapServiceConfig.createOverlays(),
-    camera: {
-      destination: {
-        longitude: MODEL_LONGITUDE,
-        latitude: MODEL_LATITUDE,
-        height: 3500,
-      },
-      orientation: {
-        heading: -35,
-        pitch: -28,
-      },
-      projection: {
-        far: 40000000,
-        fov: 60
-      },
-    },
     scene: {
-      atmosphere: {
-        show: true,
+      globe: {
+        terrain: exampleMapServiceConfig.createTerrainOptions(),
+      },
+      overlays: exampleMapServiceConfig.createOverlays(),
+      environment: {
+        atmosphere: {
+          show: true,
+        },
         lighting: {
           mode: "light-source",
-          sunLight: true,
-          skyLight: true,
+          sun: true,
+          sky: true,
+          ambient: {
+            enabled: false,
+          },
           photometric: {
             enabled: true,
             sunIlluminance: 111000,
           },
-        },
-        night: {
-          enabled: true,
-          moonLight: true,
-          ambientLight: true,
-        },
-        fallbackAmbientLight: {
-          enabled: false,
+          night: {
+            enabled: true,
+            moonLight: true,
+            ambientLight: true,
+          },
         },
         sky: {
           stars: {
             show: true,
           },
         },
-      },
-      clouds: {
-        show: false,
+        clouds: {
+          show: false,
+        },
       },
     },
-    postProcess: {
-      toneMapping: { exposure: 10 },
-      autoExposure: {
-        enabled: true,
+    camera: {
+      position: {
+        longitude: MODEL_LONGITUDE,
+        latitude: MODEL_LATITUDE,
+        height: 3500,
+      },
+      heading: -35,
+      pitch: -28,
+      projection: {
+        far: 40000000,
+        fov: 60,
+      },
+    },
+    effects: {
+      exposure: {
+        mode: "auto",
+        value: 10,
         min: 2,
         max: 10,
         speed: 1.2,
@@ -93,9 +95,11 @@ async function main() {
       // 对齐上游 Non-geospatial：不开 Bloom。镜头光晕自带 mipmap 模糊，也会像泛光。
       bloom: false,
       lensFlare: true,
-      taa: true,
+      antiAliasing: {
+        mode: "taa",
+      },
     },
-    highlighter: {
+    highlight: {
       outline: {
         enabled: false,
       },
@@ -112,7 +116,7 @@ async function main() {
     ; (window as any).viewer = viewer
 
   let isAnimationPlaying = true
-  let model: ReturnType<typeof viewer.models.add> | null = null
+  let model: ReturnType<typeof viewer.scene.models.add> | null = null
   let nightRig: LittlestTokyoNightRig | null = null
   let panel: TelluxPanel<ReturnType<typeof interopSchema>> | undefined
   const locationReadout = mountLocationReadout(viewer, {
@@ -140,8 +144,10 @@ async function main() {
 
   function flyToModel() {
     if (!model) return
-    viewer.flyToTarget(model.root, {
-      offset: { heading: -30, pitch: -10, distance: 280 },
+    viewer.camera.flyTo(model, {
+      heading: -30,
+      pitch: -10,
+      distance: 280,
     })
   }
 
@@ -181,14 +187,14 @@ async function main() {
 
     let modelHeight = MODEL_HEIGHT
     try {
-      const sampledPositions = await viewer.sampleHeightMostDetailed(
+      const sampledPositions = await viewer.scene.sampleHeightMostDetailed(
         [[MODEL_LONGITUDE, MODEL_LATITUDE]],
         {
           source: "terrain",
         }
       )
       const sampledPosition = sampledPositions[0]
-      if (sampledPosition === undefined) {
+      if (sampledPosition === null) {
         setStatus(
           t({
             zh: "离屏采样地形高度未命中，已取消模型加载。",
@@ -217,11 +223,11 @@ async function main() {
     emissiveMap.colorSpace = THREE.SRGBColorSpace
     emissiveMap.flipY = false
 
-    model = viewer.models.add({
+    model = viewer.scene.models.add({
       type: "gltf",
       id: "littlest-tokyo",
       url: MODEL_URL,
-      coordinates: [MODEL_LONGITUDE, MODEL_LATITUDE, modelHeight],
+      position: [MODEL_LONGITUDE, MODEL_LATITUDE, modelHeight],
       scale: 0.45,
       heading: 160,
       alignToGround: true,
@@ -300,7 +306,7 @@ async function main() {
         api: {
           type: "hint" as const,
           label: "API",
-          value: "viewer.models.add",
+          value: "viewer.scene.models.add",
         },
         coords: {
           type: "hint" as const,
@@ -343,21 +349,21 @@ async function main() {
     onRebuild: bindPanelInteractions,
   })
 
-  viewer.clock.on("change", handleClockUpdate)
-  viewer.clock.on("tick", handleClockUpdate)
+  const offClockChange = viewer.clock.on("change", handleClockUpdate)
+  const offClockTick = viewer.clock.on("tick", handleClockUpdate)
   setActionDisabled(true)
   void loadModelOnSampledGround()
 
-  viewer.on("click", (event) => {
+  const offClick = viewer.on("click", (event) => {
     if (!model) {
-      viewer.highlighter.clear()
+      viewer.highlight.clear()
       return
     }
 
     // 传入 root 时默认只测 object 层，避免地形 / 瓦片抢先命中
-    const hit = viewer.pick(event.position, { root: model.root })
+    const hit = viewer.pick(event.screenPosition, { root: model.root })
     if (hit?.type === "object") {
-      viewer.highlighter.set(model.root)
+      viewer.highlight.set(model.root)
       setStatus(
         t(
           {
@@ -365,13 +371,13 @@ async function main() {
             en: "Model selected (hit {name}, distance {d} m). Click empty space to clear.",
           },
           {
-            name: hit.object.object.name || hit.object.object.type,
+            name: hit.target.name || hit.target.type,
             d: hit.distance.toFixed(1),
           }
         )
       )
     } else {
-      viewer.highlighter.clear()
+      viewer.highlight.clear()
       setStatus(
         t({ zh: "未命中模型，已清除高亮。", en: "No model hit; highlight cleared." })
       )
@@ -379,8 +385,9 @@ async function main() {
   })
 
   window.addEventListener("beforeunload", () => {
-    viewer.clock.off("change", handleClockUpdate)
-    viewer.clock.off("tick", handleClockUpdate)
+    offClockChange()
+    offClockTick()
+    offClick()
     nightRig?.dispose()
     locationReadout.destroy()
     panel?.dispose()

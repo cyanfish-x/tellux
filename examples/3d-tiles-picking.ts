@@ -1,9 +1,8 @@
-﻿import tellux from "../src"
-import type {
-  Picked3DTilesFeature,
-  TilesetLayer,
-  ViewerClickEvent,
-  ViewerMouseMoveEvent,
+﻿import {
+  Viewer,
+  type Picked3DTilesFeature,
+  type TilesetLayer,
+  type ViewerMouseEventV2,
 } from "../src"
 import { bootExampleI18n, t } from "./i18n"
 import { createTelluxPanel, type TelluxPanel } from "./example-panel-leva"
@@ -30,42 +29,42 @@ if (!hoverElement || !popupElement) {
 const initialClockTime = new Date()
 initialClockTime.setUTCHours(16, 0, 0, 0)
 
-const viewer = new tellux.Viewer(container, {
+const viewer = await Viewer.create(container, {
   clock: {
     currentTime: initialClockTime,
   },
-  terrain: exampleMapServiceConfig.createTerrainOptions(),
-  overlays: exampleMapServiceConfig.createOverlays(),
+  scene: {
+    globe: {
+      terrain: exampleMapServiceConfig.createTerrainOptions(),
+    },
+    overlays: exampleMapServiceConfig.createOverlays(),
+    environment: {
+      lighting: {
+        mode: "light-source",
+      },
+      clouds: {
+        show: false,
+      },
+    },
+  },
   camera: {
-    destination: {
+    position: {
       longitude: -74.01881302800248,
       latitude: 40.69114333714821,
       height: 753,
     },
-    orientation: {
-      heading: 21.27879878293835,
-      pitch: -21.34390550872461,
-      roll: 0.0716951918898415,
+    heading: 21.27879878293835,
+    pitch: -21.34390550872461,
+    roll: 0.0716951918898415,
+  },
+  highlight: {
+    overlay: {
+      color: "#7cff5b",
+      opacity: 0.58,
+      hoverColor: "#38bdf8",
+      hoverOpacity: 0.42,
     },
   },
-  scene: {
-    atmosphere: {
-      lighting: {
-        mode: "light-source",
-      },
-    },
-    clouds: {
-      show: false,
-    }
-  },
-  highlighter: {
-      overlay: {
-        color: "#7cff5b",
-        opacity: 0.58,
-        hoverColor: "#38bdf8",
-        hoverOpacity: 0.42,
-      },
-    },
 })
 
 ;(window as any).viewer = viewer
@@ -90,13 +89,13 @@ function getFeatureKey(feature: Picked3DTilesFeature) {
 
 function clearHover() {
   hoverKey = null
-  viewer.highlighter.setHover(null)
+  viewer.highlight.setHover(null)
   hoverElement.hidden = true
 }
 
 function clearSelection() {
   selectedKey = null
-  viewer.highlighter.clear()
+  viewer.highlight.clear()
   popupElement.hidden = true
 }
 
@@ -130,7 +129,7 @@ function loadTileset() {
   }
 
   clearActiveLayer()
-  activeLayer = viewer.tilesets.add({
+  activeLayer = viewer.scene.tilesets.add({
     source: {
       type: "cesium-ion",
       assetId: assetId,
@@ -146,10 +145,10 @@ function loadTileset() {
   )
 }
 
-function handleMouseMove(event: ViewerMouseMoveEvent) {
-  const feature =
-    event.pick?.type === "tilesFeature" ? event.pick.feature : null
-  if (!feature) {
+function handleMouseMove(event: ViewerMouseEventV2) {
+  const hit = viewer.pick(event.screenPosition, { layers: ["tilesFeature"] })
+  const feature = hit?.type === "tilesFeature" ? hit.target : null
+  if (!feature || !hit) {
     clearHover()
     return
   }
@@ -157,32 +156,32 @@ function handleMouseMove(event: ViewerMouseMoveEvent) {
   const nextHoverKey = getFeatureKey(feature)
   hoverElement.textContent = getFeatureTitle(feature)
   hoverElement.hidden = false
-  positionFloatingElement(hoverElement, event.position.x + 12, event.position.y + 12)
+  positionFloatingElement(hoverElement, event.screenPosition.x + 12, event.screenPosition.y + 12)
 
   if (nextHoverKey === selectedKey) {
     hoverKey = nextHoverKey
-    viewer.highlighter.setHover(null)
+    viewer.highlight.setHover(null)
     return
   }
 
   if (nextHoverKey !== hoverKey) {
     hoverKey = nextHoverKey
-    viewer.highlighter.setHover(event.pick)
+    viewer.highlight.setHover(hit)
   }
 }
 
-function handleClick(event: ViewerClickEvent) {
-  const feature =
-    event.pick?.type === "tilesFeature" ? event.pick.feature : null
-  if (!feature) {
+function handleClick(event: ViewerMouseEventV2) {
+  const hit = viewer.pick(event.screenPosition, { layers: ["tilesFeature"] })
+  const feature = hit?.type === "tilesFeature" ? hit.target : null
+  if (!feature || !hit) {
     clearSelection()
     return
   }
 
   selectedKey = getFeatureKey(feature)
-  viewer.highlighter.set(event.pick)
+  viewer.highlight.set(hit)
   if (hoverKey === selectedKey) {
-    viewer.highlighter.setHover(null)
+    viewer.highlight.setHover(null)
   }
   renderFeaturePopup(feature)
 }
@@ -337,16 +336,16 @@ panel = createTelluxPanel(pickingSchema, {
   statusPath: "status.message",
 })
 
-viewer.on("mousemove", handleMouseMove)
-viewer.on("click", handleClick)
+const offMouseMove = viewer.on("mousemove", handleMouseMove)
+const offClick = viewer.on("click", handleClick)
 
 if (DEFAULT_TOKEN) {
   loadTileset()
 }
 
 window.addEventListener("beforeunload", () => {
-  viewer.off("mousemove", handleMouseMove)
-  viewer.off("click", handleClick)
+  offMouseMove()
+  offClick()
   clearActiveLayer()
   locationReadout.destroy()
   panel?.dispose()
