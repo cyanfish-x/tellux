@@ -18,6 +18,28 @@ import type { EntityRenderManager } from '../entities/EntityRenderManager'
 import type { SymbolOcclusionPass } from '../entities/SymbolOcclusionPass'
 import type { GroundClampPass } from './GroundClampPass'
 import { SceneFrameResources } from './SceneFrameResources'
+import type {
+  PipelinePhase,
+  PipelineStageErrorEvent,
+  PipelineStageInspection
+} from '../types/pipeline'
+
+/**
+ * WebGL 自定义后处理阶段注册条目（供 `PipelineManager` 内部对接）。
+ *
+ * Internal registration entry for a custom WebGL post-processing stage managed
+ * by `PipelineManager`.
+ */
+export interface WebGLCustomStageEntry {
+  readonly id: string
+  readonly phase: PipelinePhase
+  readonly enabled: boolean
+  readonly pass: ThreeEffectPass
+  readonly requires: readonly string[]
+  setSize?(width: number, height: number, pixelRatio: number): void
+  dispose(): void
+  onRenderError?(error: unknown): void
+}
 
 /**
  * 法线 pass 专用材质：
@@ -92,6 +114,12 @@ export class PostProcessingManager {
   private readonly transparentAtmosphere: TransparentAtmosphere
   private readonly opaqueNormalAdapter: ThreeEffectPass
   private readonly normalTexture: THREE.Texture
+  private customStages: WebGLCustomStageEntry[] = []
+  private readonly guardedCustomPasses = new WeakMap<WebGLCustomStageEntry, ThreeEffectPass>()
+  private customStageErrorHandler: ((event: PipelineStageErrorEvent) => void) | null = null
+  private viewportWidth = 0
+  private viewportHeight = 0
+  private viewportPixelRatio = 1
 
   constructor(
     private readonly renderer: ThreeRendererWithEffects,
@@ -194,6 +222,148 @@ export class PostProcessingManager {
     this.effectAdapters.forEach((adapter) => {
       adapter.setDeltaTime?.(deltaTime)
     })
+    for (const stage of this.customStages) {
+      if (stage.enabled) {
+        stage.pass.setDeltaTime?.(deltaTime)
+      }
+    }
+  }
+
+  /**
+   * 同步视口尺寸与像素比到自定义阶段。
+   *
+   * Propagates viewport dimensions and pixel ratio to registered custom stages.
+   */
+  setSize(width: number, height: number) {
+    const pixelRatio = typeof this.renderer.getPixelRatio === 'function'
+      ? this.renderer.getPixelRatio()
+      : 1
+    if (
+      this.viewportWidth === width &&
+      this.viewportHeight === height &&
+      this.viewportPixelRatio === pixelRatio
+    ) {
+      return
+    }
+    this.viewportWidth = width
+    this.viewportHeight = height
+    this.viewportPixelRatio = pixelRatio
+    for (const stage of this.customStages) {
+      this.syncCustomStageSize(stage)
+    }
+  }
+
+  /**
+   * 注册自定义阶段运行时错误回调。
+   *
+   * Registers an error callback for custom stage build or render failures.
+   */
+  setCustomStageErrorHandler(handler: ((event: PipelineStageErrorEvent) => void) | null) {
+    this.customStageErrorHandler = handler
+  }
+
+  /**
+   * 原子更新自定义 WebGL 阶段列表并重建后处理链；失败时回滚到上一条可用管线。
+   *
+   * Atomically replaces the custom WebGL stage list and rebuilds the effect
+   * chain, rolling back to the previous working pipeline on failure.
+   */
+  setCustomStages(stages: readonly WebGLCustomStageEntry[]) {
+    const previousStages = this.customStages
+    const previousEffectsKey = this.currentEffectsKey
+    const previousActiveEffects = this.activeEffects
+    this.customStages = [...stages]
+    for (const stage of this.customStages) {
+      this.syncCustomStageSize(stage)
+    }
+    try {
+      this.syncEffects(this.getCurrentHeight(), true)
+    } catch (error) {
+      this.customStages = previousStages
+      this.currentEffectsKey = previousEffectsKey
+      this.activeEffects = previousActiveEffects
+      this.renderer.setEffects(previousActiveEffects)
+      throw error
+    }
+  }
+
+  /**
+   * 返回当前 WebGL 管线的只读逻辑阶段快照（含系统阶段与用户阶段）。
+   *
+   * Returns a read-only logical stage snapshot of the WebGL pipeline, including
+   * both system stages and user-registered stages.
+   */
+  getLogicalStages(): readonly PipelineStageInspection[] {
+    const stages: PipelineStageInspection[] = []
+    let order = 0
+    const push = (
+      id: string,
+      kind: 'system' | 'user',
+      phase: string,
+      enabled: boolean,
+      colorSpace: 'linear-hdr' | 'display',
+      requires: readonly string[] = ['color']
+    ) => {
+      stages.push(Object.freeze({
+        id,
+        kind,
+        phase,
+        order: order++,
+        enabled,
+        colorSpace,
+        requires: Object.freeze([...requires])
+      }))
+    }
+
+    const shouldRenderAtmosphere = this.scene.atmosphere.show
+    const outlineEnabled = Boolean(this.outlineAdapter) && this.highlight.outline.enabled
+
+    push('scene', 'system', 'scene', true, 'linear-hdr', [])
+    if (shouldRenderAtmosphere) {
+      push('atmosphere', 'system', 'atmosphere', true, 'linear-hdr')
+    }
+    if (this.cloudPassActive) {
+      push('clouds', 'system', 'atmosphere', true, 'linear-hdr')
+    }
+    for (const stage of this.customStages) {
+      if (stage.phase === 'afterScene') {
+        push(stage.id, 'user', 'afterScene', stage.enabled, 'linear-hdr', stage.requires)
+      }
+    }
+    push('bloom', 'system', 'hdrEffects', this.postProcess.bloom.enabled, 'linear-hdr')
+    push('lens-flare', 'system', 'hdrEffects', this.postProcess.lensFlare.enabled, 'linear-hdr')
+    for (const stage of this.customStages) {
+      if (stage.phase === 'beforeToneMapping') {
+        push(stage.id, 'user', 'beforeToneMapping', stage.enabled, 'linear-hdr', stage.requires)
+      }
+    }
+    if (this.outlineAdapter) {
+      push('outline', 'system', 'postEffects', outlineEnabled, 'linear-hdr')
+    }
+    push('smaa', 'system', 'antiAliasing', this.postProcess.smaa.enabled, 'linear-hdr')
+    push('dithering', 'system', 'dithering', this.postProcess.dithering.enabled, 'linear-hdr')
+    push(
+      'tone-mapping',
+      'system',
+      'output',
+      this.renderer.toneMapping !== THREE.NoToneMapping,
+      'display'
+    )
+    push('output', 'system', 'output', true, 'display')
+    return Object.freeze(stages)
+  }
+
+  /**
+   * 释放所有已注册的自定义阶段私有资源（幂等）。
+   *
+   * Disposes all registered custom stage resources idempotently.
+   */
+  disposeCustomStages() {
+    const toDispose = this.customStages
+    this.customStages = []
+    for (const stage of toDispose) {
+      stage.dispose()
+    }
   }
 
   private syncEffects(currentHeight: number | null, forceRecompile: boolean) {
@@ -222,6 +392,9 @@ export class PostProcessingManager {
     this.cloudPassActive = shouldRenderClouds
     const outlineEnabled =
       Boolean(this.outlineAdapter) && this.highlight.outline.enabled
+    const customKey = this.customStages
+      .map((stage) => `${stage.id}:${stage.phase}:${stage.enabled}`)
+      .join(',')
     const effectsKey = [
       shouldRenderAtmosphere,
       shouldRenderClouds,
@@ -232,7 +405,8 @@ export class PostProcessingManager {
       edl.enabled,
       edl.strength,
       edl.radius,
-      this.postProcess.bloom.enabled
+      this.postProcess.bloom.enabled,
+      customKey
     ].join(':')
 
     this.atmosphere.syncCloudAtmosphereComposition(shouldRenderClouds, shouldRenderAtmosphere)
@@ -275,6 +449,14 @@ export class PostProcessingManager {
     }
     nextEffects.push(this.sceneSubmission.transparent)
 
+    // Logical hook: afterScene (after scene/atmosphere/transparent, before Bloom/LensFlare).
+    // Screen symbols render after composite with effects bypassed, so they are excluded here.
+    for (const stage of this.customStages) {
+      if (stage.phase === 'afterScene' && stage.enabled) {
+        nextEffects.push(this.wrapCustomStagePass(stage))
+      }
+    }
+
     if (this.postProcess.bloom.enabled) {
       nextEffects.push(this.bloomAdapter)
     }
@@ -282,6 +464,14 @@ export class PostProcessingManager {
     if (this.postProcess.lensFlare.enabled) {
       nextEffects.push(this.lensFlareAdapter)
     }
+
+    // Logical hook: beforeToneMapping (after HDR effects, before AA/dithering/ToneMapping/final output).
+    for (const stage of this.customStages) {
+      if (stage.phase === 'beforeToneMapping' && stage.enabled) {
+        nextEffects.push(this.wrapCustomStagePass(stage))
+      }
+    }
+
     if (outlineEnabled && this.outlineAdapter) {
       // 描边在成图之后、SMAA 之前：轮廓再交给抗锯齿。
       nextEffects.push(this.outlineAdapter)
@@ -296,6 +486,82 @@ export class PostProcessingManager {
     this.currentEffectsKey = effectsKey
     this.activeEffects = nextEffects.map(effect => this.guardEffect(effect))
     this.renderer.setEffects(this.activeEffects)
+  }
+
+  private syncCustomStageSize(stage: WebGLCustomStageEntry) {
+    if (this.viewportWidth <= 0 || this.viewportHeight <= 0) return
+    if (stage.setSize) {
+      stage.setSize(this.viewportWidth, this.viewportHeight, this.viewportPixelRatio)
+    } else {
+      stage.pass.setSize?.(this.viewportWidth, this.viewportHeight)
+    }
+  }
+
+  private wrapCustomStagePass(stage: WebGLCustomStageEntry): ThreeEffectPass {
+    const existing = this.guardedCustomPasses.get(stage)
+    if (existing) return existing
+
+    const rawPass = stage.pass
+    const owner = this
+    const wrapped = {
+      enabled: true,
+      needsSwap: rawPass.needsSwap,
+      isRenderPass: rawPass.isRenderPass,
+      setSize(width: number, height: number) {
+        if (stage.setSize) {
+          stage.setSize(width, height, owner.viewportPixelRatio)
+        } else {
+          rawPass.setSize?.(width, height)
+        }
+      },
+      setDeltaTime(deltaTime: number) {
+        rawPass.setDeltaTime?.(deltaTime)
+      },
+      recompile() {
+        rawPass.recompile?.()
+      },
+      dispose() {
+        stage.dispose()
+      },
+      render(
+        renderer: THREE.WebGLRenderer,
+        writeBuffer: THREE.WebGLRenderTarget,
+        readBuffer: THREE.WebGLRenderTarget,
+        deltaTime?: number,
+        maskActive?: boolean
+      ) {
+        if (!stage.enabled) return
+        const prevTarget = renderer.getRenderTarget()
+        const prevAutoClear = renderer.autoClear
+        const prevToneMapping = renderer.toneMapping
+        try {
+          rawPass.render(renderer, writeBuffer, readBuffer, deltaTime ?? 0, maskActive ?? false)
+        } catch (error) {
+          renderer.setRenderTarget(prevTarget)
+          renderer.autoClear = prevAutoClear
+          renderer.toneMapping = prevToneMapping
+          stage.onRenderError?.(error)
+          owner.customStageErrorHandler?.({
+            stageId: stage.id,
+            phase: stage.phase,
+            backend: 'webgl',
+            stage: 'render',
+            error
+          })
+          // Isolate the failing stage so subsequent frames render cleanly.
+          try {
+            owner.syncEffects(owner.getCurrentHeight(), true)
+          } catch {
+            // Keep prior state if re-sync fails inside an unwound frame.
+          }
+        }
+      }
+    } as ThreeEffectPass
+
+    this.guardedCustomPasses.set(stage, wrapped)
+    // Mark as already guarded so guardEffect does not treat isolated user stage errors as fatal.
+    this.guardedEffects.add(wrapped)
+    return wrapped
   }
 
   // Three's output compositor has no exception finally. Let it unwind its frame,
@@ -384,6 +650,7 @@ export class PostProcessingManager {
   dispose() {
     this.renderer.setEffects(null)
     this.symbolOcclusionPass?.endFrame()
+    this.disposeCustomStages()
     this.sceneSubmission.dispose()
     this.entityRenderer?.setAtmosphere(null)
     this.transparentAtmosphere.dispose()
