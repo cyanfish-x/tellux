@@ -37,6 +37,61 @@ export interface FlyToTargetOffset {
 }
 
 /**
+ * V2 目标飞行支持注册的句柄类型。
+ *
+ * Handle kinds recognized by V2 target flights.
+ */
+export type FlyToHandleKind = 'model' | 'tileset' | 'entity' | 'anchor'
+
+/**
+ * V2 相机位置飞行选项。
+ *
+ * V2 camera view flight options.
+ */
+export interface FlyToViewOptions {
+  /** 相机最终经纬高（度 / 米，高度必填）。Final camera position (lon/lat in degrees, height required in meters). */
+  position: LonLatHeightLike
+  /** 航向角（度）。Heading in degrees. */
+  heading?: number
+  /** 俯仰角（度）。Pitch in degrees. */
+  pitch?: number
+  /** 翻滚角（度）。Roll in degrees. */
+  roll?: number
+  /** 飞行持续时间（秒）。Flight duration in seconds. */
+  duration?: number
+  /** 飞行最高高度（米），用于形成弧线飞行路径。Maximum flight height in meters, used to form an arced path. */
+  maximumHeight?: number
+  /** 控制飞行时间插值的缓动函数。Easing function that controls flight time interpolation. */
+  easing?: CameraFlightEasingFunction
+  /** 外部取消信号。External abort signal. */
+  signal?: AbortSignal
+}
+
+/**
+ * V2 飞行到注册句柄的选项。
+ *
+ * V2 options for flying to a registered scene handle.
+ */
+export interface FlyToHandleOptions {
+  /** 相机到目标点的距离（米）。Distance from the camera to the target point in meters. */
+  distance?: number
+  /** 相机看向目标时的航向角（度），默认 `0`。Heading while viewing the target in degrees. Defaults to `0`. */
+  heading?: number
+  /** 相机看向目标时的俯仰角（度），默认 `-30`。Pitch while viewing the target in degrees. Defaults to `-30`. */
+  pitch?: number
+  /** 相机看向目标时的翻滚角（度），默认 `0`。Roll while viewing the target in degrees. Defaults to `0`. */
+  roll?: number
+  /** 飞行持续时间（秒）。Flight duration in seconds. */
+  duration?: number
+  /** 飞行最高高度（米），用于形成弧线飞行路径。Maximum flight height in meters, used to form an arced path. */
+  maximumHeight?: number
+  /** 控制飞行时间插值的缓动函数。Easing function that controls flight time interpolation. */
+  easing?: CameraFlightEasingFunction
+  /** 外部取消信号。External abort signal. */
+  signal?: AbortSignal
+}
+
+/**
  * 飞行到目标点、模型或 3D Tiles 的配置。
  *
  * Viewer 会根据目标和偏移计算相机最终位置，并让相机最终看向目标点。
@@ -64,4 +119,6 @@ export interface FlyToTargetOptions {
   cancel?: () => void
   /** 控制飞行时间插值的缓动函数。Easing function that controls flight time interpolation. */
   easingFunction?: CameraFlightEasingFunction
+  /** 外部取消信号。External abort signal. */
+  signal?: AbortSignal
 }

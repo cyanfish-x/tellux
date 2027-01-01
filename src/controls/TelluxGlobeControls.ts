@@ -21,13 +21,17 @@ const WAITING = 4
 // is read via pitchProvider (injected by the Viewer as Camera.getPitch), so the test uses the
 // app's own pitch source and is independent of where you click.
 const MAX_DRAG_PITCH_DEG = 10
+const MIN_PITCH_DEG = -90
+const MAX_PITCH_DEG = 90
+const MAX_SAFE_ALTITUDE = Math.PI - 1e-2
 
-// 闲置回弹速率（1/s）：相机被右键拖向太空后松手，将 pitch 弹回 MAX_DRAG_PITCH_DEG（可操作的安全值）。
-// 越大回弹越快，8 ≈ 0.3s 基本到位。帧率无关：每帧用 1 - exp(-rate * dt) 衰减剩余超额量。
+// 闲置回弹速率（1/s）：相机超出用户配置 pitch 范围（minPitch / maxPitch）后松手，将其弹回边界。
+// 注意：与防左键拖拽失稳的 MAX_DRAG_PITCH_DEG 保护彻底分离。设置 maxPitch: 60 后松手停留在 60°，
+// 不会弹回固定 10°。
 //
-// Idle spring-back rate (1/s): after a right-drag toward space and release, pitch springs back to
-// MAX_DRAG_PITCH_DEG (the operable safe value). Higher = faster; 8 ≈ settles in ~0.3s.
-// Frame-rate independent: each frame decays the remaining excess by 1 - exp(-rate * dt).
+// Idle spring-back rate (1/s): when idle pitch exceeds the user's configured [minPitch, maxPitch]
+// range, springs back to that configured boundary. Separated from the MAX_DRAG_PITCH_DEG left-drag
+// runaway guard so setting maxPitch: 60 never snaps back to 10°.
 const PITCH_SPRING_RATE = 8
 
 type ControlsWithPivotMesh = BaseGlobeControls & {
@@ -78,7 +82,75 @@ export class TelluxGlobeControls extends BaseGlobeControls {
   // Lift the default view-angle ceiling: the base sets maxAltitude = 0.45π (≈81°), so a
   // right-drag up gets stuck near the horizon and can't look at the sky. Relax it to near
   // zenith (1e-2 margin avoids the cross-product singularity — and thus jitter — at exactly π).
-  maxAltitude = Math.PI - 1e-2
+  maxAltitude = MAX_SAFE_ALTITUDE
+
+  private _minPitch = MIN_PITCH_DEG
+  private _maxPitch = MAX_PITCH_DEG
+
+  /**
+   * 最小俯仰角（度，垂直向下 `-90°`，水平 `0°`，仰视向上为正）。
+   * 需满足 `-90 <= minPitch <= maxPitch <= 90`。
+   *
+   * Minimum pitch in degrees (`-90°` straight down, `0°` horizon, positive upward).
+   * Must satisfy `-90 <= minPitch <= maxPitch <= 90`.
+   */
+  get minPitch(): number {
+    return this._minPitch
+  }
+
+  set minPitch(value: number) {
+    assertValidPitchAngle('minPitch', value)
+    if (value > this._maxPitch) {
+      throw new RangeError(
+        `Invalid pitch range: minPitch (${value}) must be <= maxPitch (${this._maxPitch}).`
+      )
+    }
+    this._minPitch = value
+    this.minAltitude = pitchDegToAltitudeRad(value)
+  }
+
+  /**
+   * 最大俯仰角（度，垂直向下 `-90°`，水平 `0°`，仰视向上为正）。
+   * 需满足 `-90 <= minPitch <= maxPitch <= 90`。与左键防拖拽失稳保护相互独立，
+   * 松手后不会强行弹回固定 `10°`。
+   *
+   * Maximum pitch in degrees (`-90°` straight down, `0°` horizon, positive upward).
+   * Must satisfy `-90 <= minPitch <= maxPitch <= 90`. Independent from the left-drag
+   * runaway guard, so releasing at high pitch never snaps back to `10°`.
+   */
+  get maxPitch(): number {
+    return this._maxPitch
+  }
+
+  set maxPitch(value: number) {
+    assertValidPitchAngle('maxPitch', value)
+    if (value < this._minPitch) {
+      throw new RangeError(
+        `Invalid pitch range: maxPitch (${value}) must be >= minPitch (${this._minPitch}).`
+      )
+    }
+    this._maxPitch = value
+    this.maxAltitude = pitchDegToAltitudeRad(value)
+  }
+
+  /**
+   * 原子性地设置俯仰角范围（度）。
+   *
+   * Atomically sets the allowed pitch range in degrees.
+   */
+  setPitchRange(minPitch: number, maxPitch: number): void {
+    assertValidPitchAngle('minPitch', minPitch)
+    assertValidPitchAngle('maxPitch', maxPitch)
+    if (minPitch > maxPitch) {
+      throw new RangeError(
+        `Invalid pitch range: minPitch (${minPitch}) must be <= maxPitch (${maxPitch}).`
+      )
+    }
+    this._minPitch = minPitch
+    this._maxPitch = maxPitch
+    this.minAltitude = pitchDegToAltitudeRad(minPitch)
+    this.maxAltitude = pitchDegToAltitudeRad(maxPitch)
+  }
 
   // 补充监听器引用，便于 detach 时注销。
   // Reference to the supplementary listener so detach can remove it.
@@ -202,13 +274,16 @@ export class TelluxGlobeControls extends BaseGlobeControls {
   // spring, avoiding the "release → wait for coast → pause → only then bounce" lag.
   update(deltaTime: number = Math.min((this as unknown as ControlsWithInternals)._getDeltaTime(), 64 / 1000)) {
     const self = this as unknown as ControlsWithInternals
-    const shouldSpring =
+    const shouldCheckSpring =
       this.enabled &&
       !!this.camera &&
       deltaTime > 0 &&
       self.state === NONE &&
-      this.isFlyingProvider?.() !== true &&
-      this._readPitchDeg() > MAX_DRAG_PITCH_DEG
+      this.isFlyingProvider?.() !== true
+    const currentPitchDeg = shouldCheckSpring ? this._readPitchDeg() : 0
+    const shouldSpring =
+      shouldCheckSpring &&
+      (currentPitchDeg > this._maxPitch || currentPitchDeg < this._minPitch)
     if (shouldSpring) {
       // 立即清掉残余惯性，让回弹接管，不等滑行结束。
       // Clear residual inertia immediately so the spring takes over without waiting for the coast.
@@ -223,17 +298,22 @@ export class TelluxGlobeControls extends BaseGlobeControls {
     }
   }
 
-  // 将过高的 pitch 弹回 MAX_DRAG_PITCH_DEG：绕"forward × up"水平轴原地旋转相机（位置不动、不引入
-  // roll），每帧按 1 - exp(-rate·dt) 衰减剩余超额量。返回是否实际旋转了（用于决定是否派发 change）。
+  // 将超出 [minPitch, maxPitch] 范围的 pitch 弹回用户配置边界（不再弹回固定 MAX_DRAG_PITCH_DEG）。
+  // 绕 "forward × up" 水平轴原地旋转相机（位置不动、不引入 roll），每帧按 1 - exp(-rate·dt) 衰减剩余超额量。
   //
-  // Spring an excessive pitch back to MAX_DRAG_PITCH_DEG: rotate the camera in place about the
-  // horizontal (forward × up) axis — position unchanged, no roll — decaying the remaining excess
-  // by 1 - exp(-rate·dt) each frame. Returns whether a rotation was actually applied (used to
-  // decide whether to dispatch 'change').
+  // Spring pitch back to the user's configured [minPitch, maxPitch] boundary (never to the fixed
+  // MAX_DRAG_PITCH_DEG). Rotates in place about the horizontal (forward × up) axis without roll.
   private _springPitchBack(deltaTime: number): boolean {
     const pitchDeg = this._readPitchDeg()
-    const excess = pitchDeg - MAX_DRAG_PITCH_DEG
-    if (excess <= 0) return false
+    let targetPitchDeg: number | null = null
+    if (pitchDeg > this._maxPitch) {
+      targetPitchDeg = this._maxPitch
+    } else if (pitchDeg < this._minPitch) {
+      targetPitchDeg = this._minPitch
+    }
+    if (targetPitchDeg === null) return false
+
+    const excess = pitchDeg - targetPitchDeg
     const t = 1 - Math.exp(-PITCH_SPRING_RATE * deltaTime)
     const deltaRad = -((excess * t * Math.PI) / 180)
     _springFwd.set(0, 0, -1).transformDirection(this.camera.matrixWorld)
@@ -317,4 +397,17 @@ export class TelluxGlobeControls extends BaseGlobeControls {
 
     this.setState(isRotate ? (isTouch ? WAITING : ROTATE) : DRAG)
   }
+}
+
+function assertValidPitchAngle(name: string, value: number): void {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new RangeError(`${name} must be a finite number in [-90, 90], got ${String(value)}.`)
+  }
+  if (value < MIN_PITCH_DEG || value > MAX_PITCH_DEG) {
+    throw new RangeError(`${name} must be between -90 and 90 degrees, got ${value}.`)
+  }
+}
+
+function pitchDegToAltitudeRad(pitchDeg: number): number {
+  return THREE.MathUtils.clamp(((pitchDeg + 90) * Math.PI) / 180, 0, MAX_SAFE_ALTITUDE)
 }

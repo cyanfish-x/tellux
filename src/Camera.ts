@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { CAMERA_FRAME, DEFAULT_CAMERA, DEG2RAD } from './constants'
 import { hasExplicitHeight, readLonLat, readLonLatHeight } from './lonlat'
-import type { LonLatHeight, LonLatHeightLike, LonLatLike } from './types/spatial'
+import type { LonLatHeight, LonLatHeightLike, LonLatLike, ScreenPosition } from './types/spatial'
 
 /**
  * 相机飞行动画的缓动函数。
@@ -76,6 +76,52 @@ export interface CameraFlyToOptions {
   cancel?: () => void
   /** 控制飞行时间插值的缓动函数。Easing function that controls flight time interpolation. */
   easingFunction?: CameraFlightEasingFunction
+  /** 外部取消信号；触发时飞行 Promise 以 `AbortError` 拒绝。External abort signal; rejects the flight promise with `AbortError`. */
+  signal?: AbortSignal
+}
+
+/**
+ * V2 同构相机视角快照，可用于查询与恢复视角。
+ *
+ * V2 isomorphic camera view snapshot, reusable for inspection and restoration.
+ */
+export interface CameraView {
+  /** 相机经纬高对象。Camera longitude, latitude and height object. */
+  position: LonLatHeight
+  /** 航向角（度）。Heading in degrees. */
+  heading: number
+  /** 俯仰角（度）。Pitch in degrees. */
+  pitch: number
+  /** 翻滚角（度）。Roll in degrees. */
+  roll: number
+}
+
+/**
+ * V2 立即设置相机视角的选项。
+ *
+ * V2 options for setting the camera view immediately.
+ */
+export interface CameraViewOptions {
+  /** 相机经纬高（度 / 米，高度必填）。Camera position (lon/lat in degrees, height required in meters). */
+  position: LonLatHeightLike
+  /** 航向角（度）。Heading in degrees. */
+  heading?: number
+  /** 俯仰角（度）。Pitch in degrees. */
+  pitch?: number
+  /** 翻滚角（度）。Roll in degrees. */
+  roll?: number
+}
+
+/**
+ * 屏幕投影使用的 CSS 像素视口尺寸。
+ *
+ * Viewport size in CSS pixels used for screen projection.
+ */
+export interface CameraViewport {
+  /** 视口宽度（CSS 像素）。Viewport width in CSS pixels. */
+  width: number
+  /** 视口高度（CSS 像素）。Viewport height in CSS pixels. */
+  height: number
 }
 
 /**
@@ -110,6 +156,12 @@ export interface CameraSetViewOptions {
  */
 export interface CameraEllipsoid {
   radius: THREE.Vector3
+  getCartographicToPosition?(
+    lat: number,
+    lon: number,
+    height: number,
+    target: THREE.Vector3
+  ): THREE.Vector3
   getObjectFrame(
     lat: number,
     lon: number,
@@ -152,7 +204,88 @@ interface CameraViewState {
 
 interface CameraFlight {
   frameId: number
+  settled: boolean
   cancel?: () => void
+  abortCleanup: (() => void) | null
+  resolve: (arrived: boolean) => void
+  reject: (reason: unknown) => void
+}
+
+const DEFAULT_FLIGHT_ABORT_MESSAGE = 'Tellux camera flight was aborted.'
+
+/**
+ * 创建相机飞行取消用的 `AbortError`。
+ *
+ * Creates an `AbortError` for aborted camera flights.
+ */
+export function createFlightAbortError(message = DEFAULT_FLIGHT_ABORT_MESSAGE): DOMException {
+  return new DOMException(message, 'AbortError')
+}
+
+/**
+ * 读取取消信号的原因；未提供时回退为 `AbortError`。
+ *
+ * Returns the abort reason from a signal, falling back to `AbortError`.
+ */
+export function getFlightAbortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? createFlightAbortError()
+}
+
+const allowUndergroundListeners = new WeakMap<Camera, Set<(value: boolean) => void>>()
+const viewportProviders = new WeakMap<Camera, () => CameraViewport | null>()
+const flightAborters = new WeakMap<Camera, (reason?: unknown) => void>()
+
+/**
+ * 内部注册 `allowUnderground` 变更监听（替代对外暴露的 public 回调属性）。
+ * 返回幂等退订函数。
+ *
+ * Registers an internal listener for `allowUnderground` changes without relying
+ * on the legacy public callback field. Returns an idempotent unsubscribe function.
+ */
+export function registerAllowUndergroundListener(
+  camera: Camera,
+  listener: (value: boolean) => void
+): () => void {
+  let set = allowUndergroundListeners.get(camera)
+  if (!set) {
+    set = new Set()
+    allowUndergroundListeners.set(camera, set)
+  }
+  set.add(listener)
+  return () => {
+    allowUndergroundListeners.get(camera)?.delete(listener)
+  }
+}
+
+/**
+ * 内部注册屏幕投影使用的默认 CSS 视口提供器。返回幂等退订函数。
+ *
+ * Registers an internal default CSS viewport provider for screen projection.
+ * Returns an idempotent unsubscribe function.
+ */
+export function registerCameraViewportProvider(
+  camera: Camera,
+  provider: () => CameraViewport | null
+): () => void {
+  viewportProviders.set(camera, provider)
+  return () => {
+    if (viewportProviders.get(camera) === provider) {
+      viewportProviders.delete(camera)
+    }
+  }
+}
+
+/**
+ * 内部中止当前相机飞行并以 `AbortError`（或指定原因）拒绝其 Promise。
+ *
+ * Internally aborts the active camera flight and rejects its promise with
+ * `AbortError` (or the provided reason).
+ */
+export function abortCameraFlight(
+  camera: Camera,
+  reason: unknown = createFlightAbortError()
+): void {
+  flightAborters.get(camera)?.(reason)
 }
 
 const DEFAULT_FLIGHT_DURATION = 3
@@ -166,6 +299,9 @@ const SCRATCH_CARTOGRAPHIC = {
   elevation: 0,
   roll: 0
 }
+const SCRATCH_VIEW_POINT = new THREE.Vector3()
+const SCRATCH_WORLD_POINT = new THREE.Vector3()
+const SCRATCH_FRAME_MATRIX = new THREE.Matrix4()
 
 /**
  * 相机控制器，提供 Cesium 风格的视角方法。
@@ -187,9 +323,14 @@ export class Camera {
 
   /**
    * 防穿地开关变化回调；由 Viewer 注入以同步底层控件的离地约束。内部使用。
+   * 新代码请改用 `registerAllowUndergroundListener`；此属性将在 P7 门面切换时移除。
    *
    * Listener invoked when {@link allowUnderground} changes, injected by the Viewer
    * to sync the underlying controls' ground-clamp constraint. Internal.
+   * Prefer `registerAllowUndergroundListener`; this field is scheduled for removal in P7.
+   *
+   * @internal
+   * @deprecated Use `registerAllowUndergroundListener` instead.
    */
   onAllowUndergroundChange?: (value: boolean) => void
 
@@ -198,6 +339,9 @@ export class Camera {
     private readonly getActiveEllipsoid: CameraEllipsoidProvider = () => null
   ) {
     this.raw = camera
+    flightAborters.set(this, (reason?: unknown) => {
+      this.abortFlight(reason ?? createFlightAbortError())
+    })
   }
 
   /**
@@ -220,23 +364,37 @@ export class Camera {
     if (this._allowUnderground === value) return
     this._allowUnderground = value
     this.onAllowUndergroundChange?.(value)
+    allowUndergroundListeners.get(this)?.forEach((listener) => {
+      listener(value)
+    })
   }
 
   /**
    * 平滑飞行到目标位置。
    *
-   * 新的飞行会取消尚未完成的旧飞行。`duration` 使用秒作为单位；
-   * 未传入时会根据当前视角和目标视角估算一个飞行时间。
+   * 新的飞行会中断尚未完成的旧飞行（旧 Promise 解析为 `false`）。`duration`
+   * 使用秒作为单位；未传入时会根据当前视角和目标视角估算一个飞行时间。
+   * 正常抵达解析为 `true`；被用户输入、后续飞行、`setView` 或 `cancelFlight()`
+   * 中断解析为 `false`；外部 `signal` 取消或销毁以 `AbortError` 拒绝。
    *
    * Smoothly flies the camera to a destination.
    *
-   * A new flight cancels any unfinished previous flight. `duration` is in
-   * seconds. When omitted, an estimated duration is computed from the current
-   * and destination views.
+   * A new flight interrupts any unfinished previous flight (resolving it to
+   * `false`). `duration` is in seconds; when omitted, an estimated duration is
+   * computed from the current and destination views. Resolves to `true` on
+   * arrival, `false` when interrupted by user input, another flight, `setView`,
+   * or `cancelFlight()`, and rejects with `AbortError` on `signal` abort or
+   * disposal.
    */
-  flyTo(options: CameraFlyToOptions) {
+  flyTo(options: CameraFlyToOptions): Promise<boolean> {
+    if (options.signal?.aborted) {
+      return Promise.reject(getFlightAbortReason(options.signal))
+    }
+
     const ellipsoid = this.getEllipsoid()
-    if (!ellipsoid) return
+    if (!ellipsoid) {
+      return Promise.reject(new Error('Camera is not bound to an ellipsoid.'))
+    }
 
     const start = this.getCurrentView(ellipsoid)
     const target = this.resolveFlyToTarget(options, start)
@@ -247,7 +405,7 @@ export class Camera {
     if (duration <= 0) {
       this.applyView(target)
       options.complete?.()
-      return
+      return Promise.resolve(true)
     }
 
     const startedAt = performance.now()
@@ -255,61 +413,135 @@ export class Camera {
     const easingFunction = options.easingFunction ?? easeInOutCubic
     const maximumHeight = options.maximumHeight ?? this.computeMaximumHeight(start, target, ellipsoid)
 
-    const updateFlight = (time: number) => {
-      const rawTime = clamp((time - startedAt) / durationMs, 0, 1)
-      const easedTime = clamp(easingFunction(rawTime), 0, 1)
-
-      this.applyView({
-        latitude: lerp(start.latitude, target.latitude, easedTime),
-        longitude: normalizeLongitude(lerp(start.longitude, target.longitude, easedTime)),
-        height: interpolateHeight(start.height, target.height, maximumHeight, easedTime),
-        heading: interpolateAngle(start.heading, target.heading, easedTime),
-        pitch: interpolateAngle(start.pitch, target.pitch, easedTime),
-        roll: interpolateAngle(start.roll, target.roll, easedTime)
-      })
-
-      if (rawTime < 1) {
-        if (this.currentFlight) {
-          this.currentFlight.frameId = requestAnimationFrame(updateFlight)
-        }
-        return
+    return new Promise<boolean>((resolve, reject) => {
+      const flight: CameraFlight = {
+        frameId: 0,
+        settled: false,
+        cancel: options.cancel,
+        abortCleanup: null,
+        resolve,
+        reject
       }
 
-      this.currentFlight = null
-      this.applyView({
-        ...target,
-        longitude: normalizeLongitude(target.longitude)
-      })
-      options.complete?.()
-    }
+      const signal = options.signal
+      if (signal) {
+        const onAbort = () => {
+          if (this.currentFlight !== flight || flight.settled) return
+          const cancel = flight.cancel
+          this.settleFlight(flight, {
+            type: 'reject',
+            reason: getFlightAbortReason(signal)
+          })
+          cancel?.()
+        }
+        signal.addEventListener('abort', onAbort, { once: true })
+        flight.abortCleanup = () => {
+          signal.removeEventListener('abort', onAbort)
+        }
+      }
 
-    this.currentFlight = {
-      frameId: requestAnimationFrame(updateFlight),
-      cancel: options.cancel
-    }
+      const updateFlight = (time: number) => {
+        if (this.currentFlight !== flight || flight.settled) return
+
+        const rawTime = clamp((time - startedAt) / durationMs, 0, 1)
+        const easedTime = clamp(easingFunction(rawTime), 0, 1)
+
+        this.applyView({
+          latitude: lerp(start.latitude, target.latitude, easedTime),
+          longitude: normalizeLongitude(lerp(start.longitude, target.longitude, easedTime)),
+          height: interpolateHeight(start.height, target.height, maximumHeight, easedTime),
+          heading: interpolateAngle(start.heading, target.heading, easedTime),
+          pitch: interpolateAngle(start.pitch, target.pitch, easedTime),
+          roll: interpolateAngle(start.roll, target.roll, easedTime)
+        })
+
+        if (rawTime < 1) {
+          if (this.currentFlight === flight && !flight.settled) {
+            flight.frameId = requestAnimationFrame(updateFlight)
+          }
+          return
+        }
+
+        this.applyView({
+          ...target,
+          longitude: normalizeLongitude(target.longitude)
+        })
+        this.settleFlight(flight, { type: 'resolve', value: true })
+        options.complete?.()
+      }
+
+      this.currentFlight = flight
+      flight.frameId = requestAnimationFrame(updateFlight)
+    })
   }
 
   /**
-   * 取消当前相机飞行。
+   * 取消当前相机飞行。对应飞行 Promise 解析为 `false`。
    *
-   * Cancels the current camera flight.
+   * Cancels the current camera flight. Its promise resolves to `false`.
    */
   cancelFlight() {
     const flight = this.currentFlight
     if (!flight) return
 
-    cancelAnimationFrame(flight.frameId)
-    this.currentFlight = null
-    flight.cancel?.()
+    const cancel = flight.cancel
+    this.settleFlight(flight, { type: 'resolve', value: false })
+    cancel?.()
+  }
+
+  private abortFlight(reason: unknown) {
+    const flight = this.currentFlight
+    if (!flight) return
+
+    const cancel = flight.cancel
+    this.settleFlight(flight, { type: 'reject', reason })
+    cancel?.()
+  }
+
+  private settleFlight(
+    flight: CameraFlight,
+    outcome: { type: 'resolve'; value: boolean } | { type: 'reject'; reason: unknown }
+  ) {
+    if (flight.settled) return
+    flight.settled = true
+    if (flight.frameId !== 0) {
+      cancelAnimationFrame(flight.frameId)
+      flight.frameId = 0
+    }
+    const abortCleanup = flight.abortCleanup
+    flight.abortCleanup = null
+    abortCleanup?.()
+    if (this.currentFlight === flight) {
+      this.currentFlight = null
+    }
+    if (outcome.type === 'resolve') {
+      flight.resolve(outcome.value)
+    } else {
+      flight.reject(outcome.reason)
+    }
   }
 
   /**
-   * 立即设置相机视角。
+   * 立即设置相机视角。支持旧版 `{ destination, orientation }` 和 V2 同构
+   * `{ position, heading?, pitch?, roll? }` 两种形式。
    *
-   * Sets the camera view immediately.
+   * Sets the camera view immediately. Accepts both legacy `{ destination, orientation }`
+   * and V2 isomorphic `{ position, heading?, pitch?, roll? }`.
    */
-  setView(options: CameraSetViewOptions) {
+  setView(options: CameraSetViewOptions | CameraViewOptions) {
     this.cancelFlight()
+    if (!('destination' in options)) {
+      const position = readLonLatHeight(options.position)
+      this.applyView({
+        latitude: position.latitude,
+        longitude: position.longitude,
+        height: position.height,
+        heading: options.heading ?? DEFAULT_CAMERA.orientation.heading,
+        pitch: options.pitch ?? DEFAULT_CAMERA.orientation.pitch,
+        roll: options.roll ?? DEFAULT_CAMERA.orientation.roll
+      })
+      return
+    }
     const destination = this.resolveDestination(options.destination)
     this.applyView({
       latitude: destination.latitude,
@@ -336,6 +568,39 @@ export class Camera {
     if (!ellipsoid) return null
 
     return this.getCurrentView(ellipsoid).height
+  }
+
+  /**
+   * 获取当前 V2 同构相机视角对象 `{ position, heading, pitch, roll }`。
+   *
+   * 返回值可直接传给 {@link Camera.setView} 或 `camera.flyTo`。
+   *
+   * Gets the current V2 isomorphic camera view `{ position, heading, pitch, roll }`.
+   *
+   * The returned object can be passed directly to {@link Camera.setView} or `camera.flyTo`.
+   */
+  getView(): CameraView {
+    const ellipsoid = this.getEllipsoid()
+    if (!ellipsoid) {
+      return {
+        position: { ...DEFAULT_CAMERA.destination },
+        heading: DEFAULT_CAMERA.orientation.heading,
+        pitch: DEFAULT_CAMERA.orientation.pitch,
+        roll: DEFAULT_CAMERA.orientation.roll
+      }
+    }
+
+    const view = this.getCurrentView(ellipsoid)
+    return {
+      position: {
+        longitude: view.longitude,
+        latitude: view.latitude,
+        height: view.height
+      },
+      heading: view.heading,
+      pitch: view.pitch,
+      roll: view.roll
+    }
   }
 
   /**
@@ -372,6 +637,103 @@ export class Camera {
         roll: view.roll
       }
     }
+  }
+
+  /**
+   * 将 ECEF 世界坐标投影到 canvas CSS 像素坐标。
+   *
+   * 无有效视口、点在相机背后或超出视锥时返回 `null`。默认不做遮挡检测。
+   *
+   * Projects an ECEF world point to canvas CSS pixel coordinates.
+   *
+   * Returns `null` when the viewport is invalid, the point is behind the camera,
+   * or it lies outside the view frustum. Does not perform occlusion checks.
+   */
+  worldToScreen(point: THREE.Vector3, viewport?: CameraViewport): ScreenPosition | null {
+    const resolvedViewport = viewport ?? viewportProviders.get(this)?.() ?? null
+    if (
+      !resolvedViewport ||
+      !Number.isFinite(resolvedViewport.width) ||
+      !Number.isFinite(resolvedViewport.height) ||
+      resolvedViewport.width <= 0 ||
+      resolvedViewport.height <= 0
+    ) {
+      return null
+    }
+
+    this.raw.updateMatrixWorld()
+    this.raw.matrixWorldInverse.copy(this.raw.matrixWorld).invert()
+
+    SCRATCH_VIEW_POINT.copy(point).applyMatrix4(this.raw.matrixWorldInverse)
+    if (
+      !Number.isFinite(SCRATCH_VIEW_POINT.x) ||
+      !Number.isFinite(SCRATCH_VIEW_POINT.y) ||
+      !Number.isFinite(SCRATCH_VIEW_POINT.z) ||
+      SCRATCH_VIEW_POINT.z >= 0
+    ) {
+      return null
+    }
+
+    SCRATCH_VIEW_POINT.applyMatrix4(this.raw.projectionMatrix)
+    if (
+      !Number.isFinite(SCRATCH_VIEW_POINT.x) ||
+      !Number.isFinite(SCRATCH_VIEW_POINT.y) ||
+      !Number.isFinite(SCRATCH_VIEW_POINT.z) ||
+      SCRATCH_VIEW_POINT.x < -1 ||
+      SCRATCH_VIEW_POINT.x > 1 ||
+      SCRATCH_VIEW_POINT.y < -1 ||
+      SCRATCH_VIEW_POINT.y > 1 ||
+      SCRATCH_VIEW_POINT.z < -1 ||
+      SCRATCH_VIEW_POINT.z > 1
+    ) {
+      return null
+    }
+
+    return {
+      x: (SCRATCH_VIEW_POINT.x + 1) * 0.5 * resolvedViewport.width,
+      y: (-SCRATCH_VIEW_POINT.y + 1) * 0.5 * resolvedViewport.height
+    }
+  }
+
+  /**
+   * 将地理坐标（度 / 米，高度必填）投影到 canvas CSS 像素坐标。
+   *
+   * 无有效视口、未绑定椭球、点在相机背后或超出视锥时返回 `null`。默认不做遮挡检测。
+   *
+   * Projects a geographic position (degrees / meters, height required) to canvas
+   * CSS pixel coordinates.
+   *
+   * Returns `null` when the viewport is invalid, no ellipsoid is bound, the point
+   * is behind the camera, or it lies outside the view frustum. Does not perform
+   * occlusion checks.
+   */
+  geoToScreen(point: LonLatHeightLike, viewport?: CameraViewport): ScreenPosition | null {
+    const geo = readLonLatHeight(point)
+    const ellipsoid = this.getEllipsoid()
+    if (!ellipsoid) return null
+
+    if (ellipsoid.getCartographicToPosition) {
+      ellipsoid.getCartographicToPosition(
+        geo.latitude * DEG2RAD,
+        geo.longitude * DEG2RAD,
+        geo.height,
+        SCRATCH_WORLD_POINT
+      )
+    } else {
+      ellipsoid.getObjectFrame(
+        geo.latitude * DEG2RAD,
+        geo.longitude * DEG2RAD,
+        geo.height,
+        0,
+        0,
+        0,
+        SCRATCH_FRAME_MATRIX,
+        CAMERA_FRAME
+      )
+      SCRATCH_WORLD_POINT.setFromMatrixPosition(SCRATCH_FRAME_MATRIX)
+    }
+
+    return this.worldToScreen(SCRATCH_WORLD_POINT, viewport)
   }
 
   private applyView(options: CameraViewState) {

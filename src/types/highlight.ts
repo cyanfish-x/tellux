@@ -1,6 +1,7 @@
 import type { ColorInput } from './entities'
+import type { Entity } from '../entities/Entity'
 import type { HismPickResult } from './hism'
-import type { ViewerPickResult } from './pick'
+import type { PickResult, ViewerPickResult } from './pick'
 import type { Picked3DTilesFeature } from './spatial'
 import type { Object3D } from 'three'
 
@@ -62,9 +63,12 @@ export interface ViewerHighlightOptions {
  */
 export type HighlightTarget =
   | Object3D
+  | Entity
   | Picked3DTilesFeature
   | HismPickResult
   | ViewerPickResult
+  | PickResult
   | { type: 'object'; object: Object3D }
   | { type: 'tilesFeature'; feature: Picked3DTilesFeature }
   | { type: 'hismInstance'; pick: HismPickResult }
+  | { readonly raw: Object3D; readonly removed?: boolean }

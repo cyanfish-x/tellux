@@ -155,9 +155,27 @@ export class HeightSampler {
     positions: LonLat[],
     options: SampleHeightMostDetailedOptions
   ): Promise<(number | undefined)[]> {
+    if (options.signal?.aborted) {
+      throw getHeightSamplingAbortReason(options.signal)
+    }
     if (positions.length === 0) return []
 
     const session = this.createHeightSamplingSession()
+    const externalSignal = options.signal
+    const onExternalAbort = () => {
+      if (!externalSignal) return
+      const reason = getHeightSamplingAbortReason(externalSignal)
+      // 仅取消当前会话与它对应的采样任务，绝不影响并发的其他采样。
+      // Abort only this session and its job without touching concurrent sampling calls.
+      session.abort(reason)
+      const job = this.heightSamplingJobs.find((item) => item.session === session)
+      if (job) {
+        this.cancelHeightSamplingJob(job, reason)
+      }
+    }
+    if (externalSignal) {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+    }
     try {
       await this.waitForBrowserPaint(session)
       session.throwIfAborted()
@@ -189,6 +207,9 @@ export class HeightSampler {
       session.throwIfAborted()
       return results
     } finally {
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort)
+      }
       this.heightSamplingSessions.delete(session.id)
     }
   }

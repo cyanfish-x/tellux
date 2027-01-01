@@ -204,6 +204,13 @@ export interface SampleHeightMostDetailedOptions extends SampleHeightOptions {
    */
   maxFrames?: number
   /**
+   * 外部取消信号。仅取消本次调用，不影响并发的其他采样。
+   *
+   * External abort signal. Cancels only this invocation without affecting
+   * other concurrent sampling calls.
+   */
+  signal?: AbortSignal
+  /**
    * 是否输出高度采样调试信息。
    *
    * 传 `true` 使用默认调试配置；也可以传入对象控制日志标签、batch

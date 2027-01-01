@@ -4,6 +4,7 @@ import type {
   HighlightTarget,
   HismPickResult,
   Picked3DTilesFeature,
+  PickResult,
   ViewerPickResult
 } from '../types'
 import type { HighlightSettings } from '../scene/HighlightSettings'
@@ -20,12 +21,20 @@ import {
 } from './HismInstanceHighlighter'
 
 type ResolvedHighlightTarget =
-  | { kind: 'object'; object: THREE.Object3D; raw: HighlightTarget }
-  | { kind: 'tilesFeature'; feature: Picked3DTilesFeature; raw: HighlightTarget }
-  | { kind: 'hismInstance'; pick: HismPickResult; raw: HighlightTarget }
+  | { kind: 'object'; object: THREE.Object3D; raw: HighlightTarget; owner?: object }
+  | { kind: 'tilesFeature'; feature: Picked3DTilesFeature; raw: HighlightTarget; owner?: object }
+  | { kind: 'hismInstance'; pick: HismPickResult; raw: HighlightTarget; owner?: object }
 
 function isObject3D(value: unknown): value is THREE.Object3D {
   return Boolean(value && typeof value === 'object' && (value as THREE.Object3D).isObject3D)
+}
+
+function isRemovedHandle(value: unknown): boolean {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      (value as { removed?: unknown }).removed === true
+  )
 }
 
 function isTilesFeature(value: unknown): value is Picked3DTilesFeature {
@@ -60,21 +69,88 @@ function isViewerPickResult(value: unknown): value is ViewerPickResult {
       typeof value === 'object' &&
       'type' in value &&
       'distance' in value &&
-      typeof (value as { distance: unknown }).distance === 'number'
+      typeof (value as { distance: unknown }).distance === 'number' &&
+      !('screenPosition' in value)
+  )
+}
+
+function isPickResultV2(value: unknown): value is PickResult {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      'type' in value &&
+      'distance' in value &&
+      'screenPosition' in value &&
+      'target' in value
+  )
+}
+
+function isEntityLike(value: unknown): value is { object3D: THREE.Object3D; removed?: boolean } {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      'object3D' in value &&
+      isObject3D((value as { object3D: unknown }).object3D)
+  )
+}
+
+function isModelLike(value: unknown): value is { raw: THREE.Object3D; removed?: boolean } {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      'raw' in value &&
+      isObject3D((value as { raw: unknown }).raw)
   )
 }
 
 export function resolveHighlightTarget(
-  target: HighlightTarget
+  target: HighlightTarget,
+  resolveTargetObject?: (target: unknown) => THREE.Object3D | null
 ): ResolvedHighlightTarget | null {
+  if (!target || typeof target !== 'object') return null
+  if (isRemovedHandle(target)) return null
+
   if (isObject3D(target)) {
-    return { kind: 'object', object: target, raw: target }
+    return { kind: 'object', object: target, raw: target, owner: target }
   }
   if (isTilesFeature(target)) {
     return { kind: 'tilesFeature', feature: target, raw: target }
   }
   if (isHismPickResult(target)) {
     return { kind: 'hismInstance', pick: target, raw: target }
+  }
+  if (isPickResultV2(target)) {
+    if (target.type === 'tilesFeature') {
+      return { kind: 'tilesFeature', feature: target.target, raw: target }
+    }
+    if (target.type === 'instance') {
+      return { kind: 'hismInstance', pick: target.target, raw: target }
+    }
+    if (target.type === 'object') {
+      return { kind: 'object', object: target.target, raw: target, owner: target.target }
+    }
+    if (target.type === 'model') {
+      if (isRemovedHandle(target.target)) return null
+      const resolvedObj =
+        resolveTargetObject?.(target.target) ??
+        (isModelLike(target.target) ? target.target.raw : target.object)
+      if (!isObject3D(resolvedObj)) return null
+      return {
+        kind: 'object',
+        object: resolvedObj,
+        raw: target,
+        owner: typeof target.target === 'object' && target.target !== null ? target.target : undefined
+      }
+    }
+    if (target.type === 'entity') {
+      if (isRemovedHandle(target.target)) return null
+      const resolvedObj =
+        resolveTargetObject?.(target.target) ??
+        (isEntityLike(target.target) ? target.target.object3D : null)
+      if (!isObject3D(resolvedObj)) return null
+      return { kind: 'object', object: resolvedObj, raw: target, owner: target.target }
+    }
+    return null
   }
   if (isViewerPickResult(target)) {
     if (target.type === 'entity') return null
@@ -84,24 +160,84 @@ export function resolveHighlightTarget(
     if (target.type === 'hismInstance') {
       return { kind: 'hismInstance', pick: target.instance, raw: target }
     }
-    return { kind: 'object', object: target.object.object, raw: target }
+    return { kind: 'object', object: target.object.object, raw: target, owner: target.object.object }
   }
-  if (typeof target === 'object' && target !== null && 'type' in target) {
-    if (target.type === 'object') {
-      return { kind: 'object', object: target.object, raw: target }
+  if ('type' in target) {
+    const tagged = target as { type: string; object?: unknown; feature?: unknown; pick?: unknown }
+    if (tagged.type === 'object' && isObject3D(tagged.object)) {
+      return { kind: 'object', object: tagged.object, raw: target, owner: tagged.object }
     }
-    if (target.type === 'tilesFeature') {
-      return { kind: 'tilesFeature', feature: target.feature, raw: target }
+    if (tagged.type === 'tilesFeature' && isTilesFeature(tagged.feature)) {
+      return { kind: 'tilesFeature', feature: tagged.feature, raw: target }
     }
-    if (target.type === 'hismInstance') {
-      return { kind: 'hismInstance', pick: target.pick, raw: target }
+    if (tagged.type === 'hismInstance' && isHismPickResult(tagged.pick)) {
+      return { kind: 'hismInstance', pick: tagged.pick, raw: target }
     }
+  }
+  if (resolveTargetObject) {
+    const resolvedObj = resolveTargetObject(target)
+    if (isObject3D(resolvedObj)) {
+      return { kind: 'object', object: resolvedObj, raw: target, owner: target }
+    }
+  }
+  if (isModelLike(target)) {
+    return { kind: 'object', object: target.raw, raw: target, owner: target }
+  }
+  if (isEntityLike(target)) {
+    return { kind: 'object', object: target.object3D, raw: target, owner: target }
   }
   return null
 }
 
 function featureKey(feature: Picked3DTilesFeature) {
   return `${feature.layerId}:${feature.object.uuid}:${feature.featureId ?? 'object'}`
+}
+
+function isSameHighlightTarget(
+  a: ResolvedHighlightTarget | null,
+  b: ResolvedHighlightTarget | null
+): boolean {
+  if (!a || !b || a.kind !== b.kind) return false
+  if (a.kind === 'tilesFeature' && b.kind === 'tilesFeature') {
+    return featureKey(a.feature) === featureKey(b.feature)
+  }
+  if (a.kind === 'object' && b.kind === 'object') {
+    return a.object === b.object || (a.owner !== undefined && a.owner === b.owner)
+  }
+  if (a.kind === 'hismInstance' && b.kind === 'hismInstance') {
+    return hismPickKey(a.pick) === hismPickKey(b.pick)
+  }
+  return false
+}
+
+function targetMatchesInvalidated(
+  entry: ResolvedHighlightTarget,
+  invalidated: unknown
+): boolean {
+  if (entry.raw === invalidated || entry.owner === invalidated) return true
+  if (entry.kind === 'object') {
+    return entry.object === invalidated
+  }
+  if (entry.kind === 'tilesFeature') {
+    return (
+      entry.feature === invalidated ||
+      entry.feature.object === invalidated ||
+      entry.feature.tileset === invalidated ||
+      entry.feature.layerId === invalidated
+    )
+  }
+  if (entry.kind === 'hismInstance') {
+    return entry.pick === invalidated || entry.pick.layerId === invalidated
+  }
+  return false
+}
+
+function entryIsRemoved(entry: ResolvedHighlightTarget): boolean {
+  if (isRemovedHandle(entry.raw) || isRemovedHandle(entry.owner)) return true
+  if (entry.kind === 'tilesFeature') {
+    return isRemovedHandle(entry.feature.tileset)
+  }
+  return false
 }
 
 export interface HighlightManagerOptions {
@@ -112,6 +248,8 @@ export interface HighlightManagerOptions {
   /** 当前 Viewer 的高亮颜色解析函数。Highlight color resolver for the current Viewer. */
   resolveColor?: ResolveColor
   resolveHismInstanceParts?: ResolveHismInstanceParts
+  /** 将模型 / 实体等高层句柄解析为可描边 Object3D。Resolves high-level handles (model/entity) to an Object3D. */
+  resolveTargetObject?: (target: unknown) => THREE.Object3D | null
   hideHismPickMarker?: () => void
 }
 
@@ -120,6 +258,7 @@ const highlightHost = new WeakMap<
   {
     syncStyleFromSettings: () => void
     update: () => void
+    invalidateTarget: (target: unknown) => void
     readonly outlineEffect: OutlineEffect | null
   }
 >()
@@ -134,6 +273,16 @@ export function updateHighlightManager(manager: HighlightManager) {
 
 export function getHighlightOutlineEffect(manager: HighlightManager) {
   return highlightHost.get(manager)?.outlineEffect ?? null
+}
+
+/**
+ * 内部钩子：通知高亮管理器某个目标已被移除，自动清理对应的选中或悬停引用。
+ *
+ * Internal hook notifying the highlight manager that a target was removed so
+ * stale selection or hover references are cleared automatically.
+ */
+export function cleanupRemovedHighlightTarget(manager: HighlightManager, target: unknown) {
+  highlightHost.get(manager)?.invalidateTarget(target)
 }
 
 /**
@@ -196,6 +345,7 @@ export class HighlightManager {
     highlightHost.set(this, {
       syncStyleFromSettings: () => self.#syncStyleFromSettings(),
       update: () => self.#update(),
+      invalidateTarget: (target: unknown) => self.invalidateTarget(target),
       get outlineEffect() {
         return self.outlineHighlighter.effect
       }
@@ -204,37 +354,22 @@ export class HighlightManager {
   }
 
   /**
-   * 设置当前选中高亮（单选，替换）。
+   * 设置当前选中高亮（单选，替换）。传入 `null` 等价于 {@link clear}。
+   * 无效目标、已移除句柄或当前后端不支持所需样式时抛出错误，且保留原有选中与悬停状态。
    *
-   * Sets the current selection highlight (single-select, replaces).
+   * Sets the current selection highlight (single-select, replaces). Passing `null`
+   * is equivalent to {@link clear}. Throws on invalid/removed targets or unsupported
+   * backend styles without clearing the previous selection or hover state.
    */
-  set(target: HighlightTarget) {
-    const resolved = resolveHighlightTarget(target)
-    if (!resolved) {
+  set(target: HighlightTarget | null) {
+    if (target === null) {
       this.clear()
       return
     }
+    const resolved = this.resolveAndValidateTarget(target)
     this.selected = resolved
     this.applySelect()
-    if (
-      this.hovered?.kind === 'tilesFeature' &&
-      resolved.kind === 'tilesFeature' &&
-      featureKey(this.hovered.feature) === featureKey(resolved.feature)
-    ) {
-      this.hovered = null
-      this.applyHover()
-    } else if (
-      this.hovered?.kind === 'object' &&
-      resolved.kind === 'object' &&
-      this.hovered.object === resolved.object
-    ) {
-      this.hovered = null
-      this.applyHover()
-    } else if (
-      this.hovered?.kind === 'hismInstance' &&
-      resolved.kind === 'hismInstance' &&
-      hismPickKey(this.hovered.pick) === hismPickKey(resolved.pick)
-    ) {
+    if (isSameHighlightTarget(this.hovered, resolved)) {
       this.hovered = null
       this.applyHover()
     }
@@ -251,9 +386,12 @@ export class HighlightManager {
   }
 
   /**
-   * 设置悬停高亮；传入 `null` 清除。
+   * 设置悬停高亮；传入 `null` 仅清除悬停，保留选中状态。
+   * 无效目标、已移除句柄或当前后端不支持所需样式时抛出错误，且保留原有选中与悬停状态。
    *
-   * Sets the hover highlight; pass `null` to clear.
+   * Sets the hover highlight; pass `null` to clear only hover while preserving
+   * selection. Throws on invalid/removed targets or unsupported backend styles
+   * without mutating existing selection or hover state.
    */
   setHover(target: HighlightTarget | null) {
     if (target === null) {
@@ -261,39 +399,8 @@ export class HighlightManager {
       this.applyHover()
       return
     }
-    const resolved = resolveHighlightTarget(target)
-    if (!resolved) {
-      this.hovered = null
-      this.applyHover()
-      return
-    }
-    if (
-      this.selected?.kind === 'tilesFeature' &&
-      resolved.kind === 'tilesFeature' &&
-      featureKey(this.selected.feature) === featureKey(resolved.feature)
-    ) {
-      this.hovered = resolved
-      this.hoverOverlay.clear()
-      this.hoverHism?.clear()
-      this.outlineHighlighter.clearHover()
-      return
-    }
-    if (
-      this.selected?.kind === 'object' &&
-      resolved.kind === 'object' &&
-      this.selected.object === resolved.object
-    ) {
-      this.hovered = resolved
-      this.hoverOverlay.clear()
-      this.hoverHism?.clear()
-      this.outlineHighlighter.clearHover()
-      return
-    }
-    if (
-      this.selected?.kind === 'hismInstance' &&
-      resolved.kind === 'hismInstance' &&
-      hismPickKey(this.selected.pick) === hismPickKey(resolved.pick)
-    ) {
+    const resolved = this.resolveAndValidateTarget(target)
+    if (isSameHighlightTarget(this.selected, resolved)) {
       this.hovered = resolved
       this.hoverOverlay.clear()
       this.hoverHism?.clear()
@@ -302,6 +409,26 @@ export class HighlightManager {
     }
     this.hovered = resolved
     this.applyHover()
+  }
+
+  /**
+   * 清理已移除目标对应的选中或悬停引用。
+   *
+   * Clears selection or hover references pointing to a removed target.
+   */
+  invalidateTarget(target: unknown): void {
+    let selectCleared = false
+    let hoverCleared = false
+    if (this.selected && targetMatchesInvalidated(this.selected, target)) {
+      this.selected = null
+      selectCleared = true
+    }
+    if (this.hovered && targetMatchesInvalidated(this.hovered, target)) {
+      this.hovered = null
+      hoverCleared = true
+    }
+    if (selectCleared) this.applySelect()
+    if (hoverCleared) this.applyHover()
   }
 
   /**
@@ -341,6 +468,48 @@ export class HighlightManager {
   }
 
   /**
+   * 统一目标解析与后端能力校验：失败时抛错，保证调用方状态不被破坏。
+   *
+   * Shared target resolution and backend capability check; throws before any
+   * state mutation so existing highlight state is preserved on failure.
+   */
+  private resolveAndValidateTarget(target: HighlightTarget): ResolvedHighlightTarget {
+    if (isRemovedHandle(target)) {
+      throw new Error('Cannot highlight a removed target handle.')
+    }
+    if (isPickResultV2(target) && isRemovedHandle(target.target)) {
+      throw new Error('Cannot highlight a removed pick target handle.')
+    }
+    const resolved = resolveHighlightTarget(target, this.options.resolveTargetObject)
+    if (!resolved) {
+      throw new Error('Invalid or unsupported highlight target.')
+    }
+    if (entryIsRemoved(resolved)) {
+      throw new Error('Cannot highlight a removed target handle.')
+    }
+
+    if (resolved.kind === 'object' || resolved.kind === 'hismInstance') {
+      if (!this.options.webglOutlineAvailable || !this.outlineHighlighter.effect) {
+        throw new Error(
+          'Outline highlight is not supported on the current backend (OutlineEffect unavailable).'
+        )
+      }
+    }
+
+    if (resolved.kind === 'hismInstance') {
+      if (!this.options.resolveHismInstanceParts) {
+        throw new Error('HISM instance highlight resolver is not configured.')
+      }
+      const parts = this.options.resolveHismInstanceParts(resolved.pick)
+      if (!parts || parts.length === 0) {
+        throw new Error('Cannot highlight invalid or removed HISM instance.')
+      }
+    }
+
+    return resolved
+  }
+
+  /**
    * 从 highlighter 样式同步到内部描边 / 叠加实现。
    *
    * Syncs highlighter styles into the outline and overlay implementations.
@@ -371,11 +540,20 @@ export class HighlightManager {
   }
 
   /**
-   * 每帧同步 HISM proxy（LOD / 矩阵）；在 hismManager.update 之后调用。
+   * 每帧同步 HISM proxy（LOD / 矩阵）并清理已移除目标；在 hismManager.update 之后调用。
    *
-   * Per-frame HISM proxy sync (LOD / matrices); call after hismManager.update.
+   * Per-frame HISM proxy sync (LOD / matrices) and stale-handle cleanup; call
+   * after hismManager.update.
    */
   #update() {
+    if (this.selected && entryIsRemoved(this.selected)) {
+      this.selected = null
+      this.applySelect()
+    }
+    if (this.hovered && entryIsRemoved(this.hovered)) {
+      this.hovered = null
+      this.applyHover()
+    }
     const selectChanged = this.selectHism?.update() ?? false
     const hoverChanged = this.hoverHism?.update() ?? false
     if (selectChanged || hoverChanged) {
@@ -424,25 +602,7 @@ export class HighlightManager {
     this.hoverHism?.clear()
     if (!this.hovered) return
 
-    if (
-      this.selected?.kind === 'tilesFeature' &&
-      this.hovered.kind === 'tilesFeature' &&
-      featureKey(this.selected.feature) === featureKey(this.hovered.feature)
-    ) {
-      return
-    }
-    if (
-      this.selected?.kind === 'object' &&
-      this.hovered.kind === 'object' &&
-      this.selected.object === this.hovered.object
-    ) {
-      return
-    }
-    if (
-      this.selected?.kind === 'hismInstance' &&
-      this.hovered.kind === 'hismInstance' &&
-      hismPickKey(this.selected.pick) === hismPickKey(this.hovered.pick)
-    ) {
+    if (isSameHighlightTarget(this.selected, this.hovered)) {
       return
     }
 
