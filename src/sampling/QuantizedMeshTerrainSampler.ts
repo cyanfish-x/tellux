@@ -76,10 +76,10 @@ export class QuantizedMeshTerrainSampler {
     terrain: TerrainOptions,
     positions: readonly LonLatLike[],
     options: QuantizedMeshTerrainSampleOptions = {}
-  ): Promise<(number | undefined)[]> {
+  ): Promise<(number | null)[]> {
     const { signal } = options
     throwIfHeightSamplingAborted(signal)
-    const results: (number | undefined)[] = new Array(positions.length).fill(undefined)
+    const results: (number | null)[] = new Array(positions.length).fill(null)
     if (positions.length === 0) return results
     const points = positions.map(readLonLat)
 
@@ -112,7 +112,7 @@ export class QuantizedMeshTerrainSampler {
         throwIfHeightSamplingAborted(signal)
         group.forEach((request) => {
           const height = this.interpolateHeight(tile, request.position)
-          if (height !== undefined) {
+          if (height !== null) {
             results[request.index] = height
           }
         })
@@ -643,10 +643,10 @@ export class QuantizedMeshTerrainSampler {
     const u = (longitude * Math.PI / 180 - west) / (east - west)
     const v = (latitude * Math.PI / 180 - south) / (north - south)
 
-    if (!Number.isFinite(u) || !Number.isFinite(v)) return undefined
+    if (!Number.isFinite(u) || !Number.isFinite(v)) return null
 
     const { indices, vertexData, header } = tile
-    let nearestHeight: number | undefined
+    let nearestHeight: number | null = null
     let nearestDistance = Infinity
 
     for (let index = 0; index < indices.length; index += 3) {

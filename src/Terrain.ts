@@ -3,6 +3,8 @@ import {
   createAbortError,
   type StreamingWaitOptions
 } from './lifecycle/ResourceLifecycle'
+import { TypedEventBus } from './lifecycle/TypedEventBus'
+import type { EventListenerOptions, Unsubscribe } from './types/events'
 import type {
   TerrainEventListener,
   TerrainEventMap,
@@ -16,7 +18,7 @@ export interface TerrainLoadErrorPayload {
 }
 
 export interface TerrainControllerBindings {
-  getOptions: () => TerrainOptions | undefined
+  getOptions: () => TerrainOptions | null | undefined
   apply: (terrain: TerrainOptions | null) => void
   isLoading: () => boolean
   isLoaded: () => boolean
@@ -50,9 +52,7 @@ interface PendingLoadedWaiter {
  * idle rather than the entire planet being cached.
  */
 export class Terrain {
-  private readonly loadStartListeners = new Set<TerrainEventListener<'loadstart'>>()
-  private readonly loadEndListeners = new Set<TerrainEventListener<'loadend'>>()
-  private readonly loadErrorListeners = new Set<TerrainEventListener<'loaderror'>>()
+  private readonly eventBus = new TypedEventBus<TerrainEventMap>()
   private readonly pendingWaiters = new Set<PendingLoadedWaiter>()
   private generation = 0
   private awaitingFirstUpdate = false
@@ -105,12 +105,12 @@ export class Terrain {
   }
 
   /**
-   * 当前地形配置；未启用地形时为 `undefined`。
+   * 当前地形配置；未启用地形时为 `null`。
    *
-   * Current terrain options, or `undefined` when terrain is not enabled.
+   * Current terrain options, or `null` when terrain is not enabled.
    */
-  get current(): TerrainOptions | undefined {
-    return this.bindings.getOptions()
+  get current(): TerrainOptions | null {
+    return this.bindings.getOptions() ?? null
   }
 
   /**
@@ -164,27 +164,37 @@ export class Terrain {
   }
 
   /**
-   * 注册地形加载事件监听器。
+   * 注册地形加载事件监听器，返回幂等退订函数。
    *
    * - `loadstart`：地形开始加载或相机移动触发新的瓦片细化批次时触发。
    * - `loadend`：当前视角的地形瓦片队列空闲时触发（流式地形会在相机移动后再次触发）。
    * - `loaderror`：根元数据或单个瓦片加载失败时触发。
    *
-   * Registers a terrain loading event listener.
+   * Registers a terrain loading event listener and returns an idempotent unsubscribe function.
    *
    * - `loadstart`: fires when terrain loading begins or camera movement triggers refinement.
    * - `loadend`: fires when the current view's terrain tile queue becomes idle (may fire again after camera movement).
    * - `loaderror`: fires when root metadata or an individual tile fails to load.
    */
-  on<T extends keyof TerrainEventMap>(type: T, listener: TerrainEventListener<T>): this {
-    if (type === 'loadstart') {
-      this.loadStartListeners.add(listener as TerrainEventListener<'loadstart'>)
-    } else if (type === 'loadend') {
-      this.loadEndListeners.add(listener as TerrainEventListener<'loadend'>)
-    } else {
-      this.loadErrorListeners.add(listener as TerrainEventListener<'loaderror'>)
-    }
-    return this
+  on<T extends keyof TerrainEventMap>(
+    type: T,
+    listener: TerrainEventListener<T>,
+    options?: EventListenerOptions
+  ): Unsubscribe {
+    return this.eventBus.on(type, listener, options)
+  }
+
+  /**
+   * 注册单次地形加载事件监听器（触发一次后自动移除），返回幂等退订函数。
+   *
+   * Registers a one-shot terrain loading event listener and returns an idempotent unsubscribe function.
+   */
+  once<T extends keyof TerrainEventMap>(
+    type: T,
+    listener: TerrainEventListener<T>,
+    options?: EventListenerOptions
+  ): Unsubscribe {
+    return this.eventBus.once(type, listener, options)
   }
 
   /**
@@ -192,15 +202,8 @@ export class Terrain {
    *
    * Removes a terrain loading event listener.
    */
-  off<T extends keyof TerrainEventMap>(type: T, listener: TerrainEventListener<T>): this {
-    if (type === 'loadstart') {
-      this.loadStartListeners.delete(listener as TerrainEventListener<'loadstart'>)
-    } else if (type === 'loadend') {
-      this.loadEndListeners.delete(listener as TerrainEventListener<'loadend'>)
-    } else {
-      this.loadErrorListeners.delete(listener as TerrainEventListener<'loaderror'>)
-    }
-    return this
+  off<T extends keyof TerrainEventMap>(type: T, listener: TerrainEventListener<T>): void {
+    this.eventBus.off(type, listener)
   }
 
   /**
@@ -254,12 +257,11 @@ export class Terrain {
     if (this.disposed) return
     this.awaitingFirstUpdate = false
     this.lastCycleError = null
-    const event = {
-      type: 'loadstart' as const,
+    this.eventBus.emit('loadstart', {
+      type: 'loadstart',
       terrain: this,
       loadProgress: this.loadProgress
-    }
-    for (const listener of [...this.loadStartListeners]) listener(event)
+    })
   }
 
   private emitLoadEnd() {
@@ -271,12 +273,11 @@ export class Terrain {
       this.lastCycleError = null
       this.resolvePendingWaiters()
     }
-    const event = {
-      type: 'loadend' as const,
+    this.eventBus.emit('loadend', {
+      type: 'loadend',
       terrain: this,
       loadProgress: this.loadProgress
-    }
-    for (const listener of [...this.loadEndListeners]) listener(event)
+    })
   }
 
   private emitLoadError(payload: TerrainLoadErrorPayload) {
@@ -293,7 +294,7 @@ export class Terrain {
       this.lastCycleError = payload.error
       this.rejectPendingWaiters(payload.error)
     }
-    for (const listener of [...this.loadErrorListeners]) listener(event)
+    this.eventBus.emit('loaderror', event)
   }
 
   private handleDispose() {
@@ -303,9 +304,7 @@ export class Terrain {
     this.awaitingFirstUpdate = false
     this.lastCycleError = null
     this.rejectPendingWaiters(createAbortError('Terrain load was cancelled because the Viewer was destroyed.'))
-    this.loadStartListeners.clear()
-    this.loadEndListeners.clear()
-    this.loadErrorListeners.clear()
+    this.eventBus.clear()
   }
 
   private resolvePendingWaiters() {

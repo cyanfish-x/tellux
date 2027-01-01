@@ -49,40 +49,55 @@ type _CameraRaw = Assert<'raw' extends keyof Camera ? true : false>
 type _SceneRaw = Assert<'raw' extends keyof Scene ? true : false>
 type _ControlsRaw = Assert<'raw' extends keyof ViewerControls ? true : false>
 
-type PostProcessKey = keyof Viewer['postProcess']
-type _PostProcessFields = Assert<Equal<
-  PostProcessKey,
+type EffectsKey = keyof Viewer['effects']
+type _EffectsFields = Assert<Equal<
+  EffectsKey,
+  | 'exposure'
+  | 'toneMapping'
   | 'bloom'
   | 'lensFlare'
-  | 'smaa'
-  | 'taa'
+  | 'antiAliasing'
   | 'dithering'
-  | 'autoExposure'
-  | 'toneMapping'
 >>
 
 type SampleHeightOverloads = {
-  (point: LonLatLike, options?: SampleHeightOptions): number | undefined
-  (points: readonly LonLatLike[], options?: SampleHeightOptions): (number | undefined)[]
+  (point: LonLatLike, options?: SampleHeightOptions): number | null
+  (points: readonly LonLatLike[], options?: SampleHeightOptions): (number | null)[]
 }
 type SampleHeightMostDetailedOverloads = {
-  (point: LonLatLike, options?: SampleHeightMostDetailedOptions): Promise<number | undefined>
+  (point: LonLatLike, options?: SampleHeightMostDetailedOptions): Promise<number | null>
   (
     points: readonly LonLatLike[],
     options?: SampleHeightMostDetailedOptions
-  ): Promise<(number | undefined)[]>
+  ): Promise<(number | null)[]>
 }
-type _SampleHeight = Assert<Equal<Viewer['sampleHeight'], SampleHeightOverloads>>
+type _SampleHeight = Assert<Equal<Scene['sampleHeight'], SampleHeightOverloads>>
 type _SampleHeightMostDetailed = Assert<
-  Equal<Viewer['sampleHeightMostDetailed'], SampleHeightMostDetailedOverloads>
+  Equal<Scene['sampleHeightMostDetailed'], SampleHeightMostDetailedOverloads>
 >
 
 type _OmitsLegacyViewerPaths = Assert<
   OmitsKey<
     Viewer,
+    | 'overlays'
+    | 'tilesets'
+    | 'models'
+    | 'terrain'
+    | 'globe'
+    | 'postProcess'
+    | 'highlighter'
+    | 'controls'
+    | 'entities'
+    | 'hism'
+    | 'ready'
+    | 'flyToTarget'
+    | 'pickCartographic'
+    | 'sampleHeight'
+    | 'sampleHeightMostDetailed'
+    | 'cartographicToVector3'
+    | 'cartographicToMatrix4'
     | 'layers'
     | 'tileset'
-    | 'highlight'
     | 'threeScene'
     | 'threeCamera'
     | 'toneMappingExposure'
@@ -96,24 +111,37 @@ type _OmitsHighlighterInternals = Assert<
 >
 type _OmitsViewerAtmosphereManager = Assert<OmitsKey<Viewer, 'atmosphere'>>
 
-describe('stable public API contract', () => {
-  it('keeps domain facades on Viewer', () => {
-    const keys: Array<keyof Viewer> = [
+describe('V2 public API contract', () => {
+  it('keeps domain facades on Viewer and Scene', () => {
+    const viewerKeys: Array<keyof Viewer> = [
+      'container',
+      'destroyed',
+      'useDefaultRenderLoop',
+      'scene',
+      'camera',
+      'clock',
+      'renderer',
+      'effects',
+      'pipeline',
+      'coordinates',
+      'highlight',
+      'resources',
+      'widgets'
+    ]
+    const sceneKeys: Array<keyof Scene> = [
+      'globe',
+      'environment',
       'overlays',
       'tilesets',
       'models',
-      'terrain',
-      'globe',
-      'postProcess',
-      'highlighter',
-      'renderer',
-      'controls',
       'entities',
-      'hism',
-      'scene',
-      'camera',
-      'clock'
+      'instances',
+      'anchors',
+      'sampleHeight',
+      'sampleHeightMostDetailed',
+      'raw'
     ]
-    expect(keys).toHaveLength(14)
+    expect(viewerKeys).toHaveLength(13)
+    expect(sceneKeys).toHaveLength(11)
   })
 })

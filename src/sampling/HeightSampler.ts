@@ -79,14 +79,14 @@ type HeightSamplingDebugState = {
 type HeightSamplingJob = {
   session: HeightSamplingSession
   options: SampleHeightMostDetailedOptions
-  results: (number | undefined)[]
+  results: (number | null)[]
   batches: HeightSamplingTask[][]
   currentBatchIndex: number
   maxFrames: number
   entries: HeightSamplingTilesetEntry[]
   activeBatch: HeightSamplingBatchState | null
   debug: HeightSamplingDebugState | null
-  resolve: (results: (number | undefined)[]) => void
+  resolve: (results: (number | null)[]) => void
   reject: (reason: unknown) => void
 }
 
@@ -121,8 +121,8 @@ export class HeightSampler {
     private readonly tilesets: TilesetManager
   ) {}
 
-  sampleHeight(point: LonLatLike, options?: SampleHeightOptions): number | undefined
-  sampleHeight(points: readonly LonLatLike[], options?: SampleHeightOptions): (number | undefined)[]
+  sampleHeight(point: LonLatLike, options?: SampleHeightOptions): number | null
+  sampleHeight(points: readonly LonLatLike[], options?: SampleHeightOptions): (number | null)[]
   sampleHeight(
     pointOrPoints: LonLatLike | readonly LonLatLike[],
     options: SampleHeightOptions = {}
@@ -136,11 +136,11 @@ export class HeightSampler {
   sampleHeightMostDetailed(
     point: LonLatLike,
     options?: SampleHeightMostDetailedOptions
-  ): Promise<number | undefined>
+  ): Promise<number | null>
   sampleHeightMostDetailed(
     points: readonly LonLatLike[],
     options?: SampleHeightMostDetailedOptions
-  ): Promise<(number | undefined)[]>
+  ): Promise<(number | null)[]>
   async sampleHeightMostDetailed(
     pointOrPoints: LonLatLike | readonly LonLatLike[],
     options: SampleHeightMostDetailedOptions = {}
@@ -154,7 +154,7 @@ export class HeightSampler {
   private async sampleHeightMostDetailedList(
     positions: LonLat[],
     options: SampleHeightMostDetailedOptions
-  ): Promise<(number | undefined)[]> {
+  ): Promise<(number | null)[]> {
     if (options.signal?.aborted) {
       throw getHeightSamplingAbortReason(options.signal)
     }
@@ -219,9 +219,9 @@ export class HeightSampler {
     options: SampleHeightMostDetailedOptions,
     entries: HeightSamplingTilesetEntry[],
     session: HeightSamplingSession
-  ): Promise<(number | undefined)[]> | (number | undefined)[] {
+  ): Promise<(number | null)[]> | (number | null)[] {
     session.throwIfAborted()
-    const results: (number | undefined)[] = new Array(positions.length).fill(undefined)
+    const results: (number | null)[] = new Array(positions.length).fill(null)
     if (entries.length === 0) {
       positions.forEach((position, index) => {
         const height = this.sampleHeightFromLoadedTiles(position, options)
@@ -235,7 +235,7 @@ export class HeightSampler {
     const maxFrames = Math.max(0, options.maxFrames ?? DEFAULT_SAMPLE_HEIGHT_MOST_DETAILED_MAX_FRAMES)
     const debug = this.createHeightSamplingDebugState(options.debug, positions.length, batches.length, entries)
 
-    return new Promise<(number | undefined)[]>((resolve, reject) => {
+    return new Promise<(number | null)[]>((resolve, reject) => {
       this.heightSamplingJobs.push({
         session,
         options,
@@ -285,14 +285,14 @@ export class HeightSampler {
 
   private mergeMostDetailedTerrainAndTilesetResults(
     positions: LonLat[],
-    terrainResults: (number | undefined)[],
-    tilesetResults: (number | undefined)[]
+    terrainResults: (number | null)[],
+    tilesetResults: (number | null)[]
   ) {
     return positions.map((_position, index) => {
       const tilesetResult = tilesetResults[index]
       const terrainResult = terrainResults[index]
-      if (terrainResult === undefined) return tilesetResult
-      if (tilesetResult === undefined) return terrainResult
+      if (terrainResult === null) return tilesetResult
+      if (tilesetResult === null) return terrainResult
 
       return tilesetResult >= terrainResult ? tilesetResult : terrainResult
     })
@@ -444,7 +444,7 @@ export class HeightSampler {
       }
     }
 
-    return closestHit?.height
+    return closestHit ? closestHit.height : null
   }
 
   private sampleHeightFromLoadedTilesBatch(points: readonly LonLatLike[], options: SampleHeightOptions) {
@@ -467,7 +467,7 @@ export class HeightSampler {
           closestHit = hit
         }
       }
-      return closestHit?.height
+      return closestHit ? closestHit.height : null
     })
   }
 
@@ -484,7 +484,7 @@ export class HeightSampler {
       }
     }
 
-    return closestHit?.height
+    return closestHit ? closestHit.height : null
   }
 
   private createHeightSamplingTask(
@@ -981,7 +981,7 @@ export class HeightSampler {
       }
     }
 
-    return closestHit?.height
+    return closestHit ? closestHit.height : null
   }
 
   private isHeightSamplingBatchMostDetailed(tileset: TilesRenderer, tasks: HeightSamplingTask[]) {
@@ -1056,7 +1056,7 @@ export class HeightSampler {
     }
 
     const hits = batch.tasks.reduce((count, task) => (
-      job.results[task.index] === undefined ? count : count + 1
+      job.results[task.index] === null ? count : count + 1
     ), 0)
     console.info(`${debug.options.label}: batch ${batchNumber}/${debug.batches} raycast`, {
       tasks: batch.tasks.length,
@@ -1071,7 +1071,7 @@ export class HeightSampler {
 
     const elapsed = performance.now() - debug.startedAt
     const hits = job.results.reduce<number>(
-      (count, result) => (result === undefined ? count : count + 1),
+      (count, result) => (result === null ? count : count + 1),
       0
     )
     console.info(`${debug.options.label}: finished`, {

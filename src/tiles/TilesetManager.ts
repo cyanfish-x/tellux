@@ -47,6 +47,7 @@ import {
   createAbortError
 } from '../lifecycle/ResourceLifecycle'
 import type {
+  GlobeTileLoadingOptions,
   Load3DTilesetOptions,
   HeightSamplingSource,
   TerrainOptions,
@@ -71,6 +72,7 @@ export interface TilesetManagerOptions {
   dracoLoader: DRACOLoader
   transparentOverlayTexture: THREE.Texture
   terrain?: TerrainOptions
+  globeTileLoading?: GlobeTileLoadingOptions
   surfaceMaterialMode: ResolvedSurfaceMaterialMode
   surfaceMaterialOptions: SurfaceMaterialOptions
   sceneTilesetMaterialMode: SceneTilesetMaterialMode
@@ -107,6 +109,7 @@ export class TilesetManager {
   private boundTerrainTileset: TilesRenderer | null = null
   private globeShow = true
   private globeOpacity = 1
+  private globeTileLoading: Required<GlobeTileLoadingOptions>
   private sceneTilesetId = 0
 
   constructor(private readonly options: TilesetManagerOptions) {
@@ -124,11 +127,13 @@ export class TilesetManager {
       transparentOverlayTexture: options.transparentOverlayTexture
     })
     this.overlayDayNightParams = createOverlayDayNightParams()
+    this.globeTileLoading = resolveGlobeTileLoading(options.globeTileLoading)
     this.surfaceTilesetFactory = new SurfaceTilesetFactory({
       imageryOverlayFactory: this.imageryOverlayFactory,
       getSurfaceMaterialMode: () => this.options.surfaceMaterialMode,
       getSurfaceMaterialOptions: () => this.options.surfaceMaterialOptions,
       getGlobeOpacity: () => this.globeOpacity,
+      getTileLoading: () => this.globeTileLoading,
       useDirectOverlayTexture: options.useWebGPUCompatibleSurfaceOverlay ?? false,
       overlayDayNightParams: this.overlayDayNightParams,
       registerCommonTilesetPlugins: (tileset) => this.registerCommonTilesetPlugins(tileset)
@@ -284,6 +289,37 @@ export class TilesetManager {
         this.activeTerrainTileset
       )
     }
+  }
+
+  getGlobeTileLoading(): Required<GlobeTileLoadingOptions> {
+    return { ...this.globeTileLoading }
+  }
+
+  setGlobeTileLoading(partial: GlobeTileLoadingOptions) {
+    const next = resolveGlobeTileLoading({
+      ...this.globeTileLoading,
+      ...partial
+    })
+    const errorTargetChanged = next.errorTarget !== this.globeTileLoading.errorTarget
+    const pluginOptionsChanged =
+      next.imageryResolution !== this.globeTileLoading.imageryResolution ||
+      next.enableTileSplitting !== this.globeTileLoading.enableTileSplitting
+
+    this.globeTileLoading = next
+
+    if (pluginOptionsChanged) {
+      this.rebuildSurfaceTileset()
+      return
+    }
+
+    if (errorTargetChanged) {
+      this.activeSurfaceTileset.errorTarget = next.errorTarget
+      this.requestTilesetRender(this.activeSurfaceTileset)
+    }
+  }
+
+  rebuildSurfaceTileset() {
+    this.replaceSurfaceTileset(this.createSurfaceTileset(this.currentImageryLayers))
   }
 
   load3DTileset(options: Load3DTilesetOptions): TilesetLayer {
@@ -919,4 +955,35 @@ export class TilesetManager {
     return `tileset-${this.sceneTilesetId}`
   }
 
+}
+
+const DEFAULT_GLOBE_TILE_LOADING: Required<GlobeTileLoadingOptions> = {
+  errorTarget: 1,
+  imageryResolution: 256,
+  enableTileSplitting: true
+}
+
+function resolveGlobeTileLoading(
+  input: GlobeTileLoadingOptions = {}
+): Required<GlobeTileLoadingOptions> {
+  const errorTarget =
+    input.errorTarget !== undefined && Number.isFinite(input.errorTarget) && input.errorTarget >= 0
+      ? input.errorTarget
+      : DEFAULT_GLOBE_TILE_LOADING.errorTarget
+  const imageryResolution =
+    input.imageryResolution !== undefined &&
+    Number.isFinite(input.imageryResolution) &&
+    input.imageryResolution >= 1
+      ? Math.round(input.imageryResolution)
+      : DEFAULT_GLOBE_TILE_LOADING.imageryResolution
+  const enableTileSplitting =
+    input.enableTileSplitting !== undefined
+      ? Boolean(input.enableTileSplitting)
+      : DEFAULT_GLOBE_TILE_LOADING.enableTileSplitting
+
+  return {
+    errorTarget,
+    imageryResolution,
+    enableTileSplitting
+  }
 }

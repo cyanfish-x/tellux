@@ -64,7 +64,7 @@ describe('Terrain load status', () => {
   it('reports idle non-loaded state and resolves whenLoaded when no terrain is configured', async () => {
     const { terrain } = createHarness()
 
-    expect(terrain.current).toBeUndefined()
+    expect(terrain.current).toBeNull()
     expect(terrain.isLoading).toBe(false)
     expect(terrain.isLoaded).toBe(false)
     expect(terrain.loadProgress).toBe(0)
@@ -90,7 +90,10 @@ describe('Terrain load status', () => {
       ends.push(event)
     }
 
-    expect(h.terrain.on('loadstart', onStart).on('loadend', onEnd)).toBe(h.terrain)
+    const unsubStart = h.terrain.on('loadstart', onStart)
+    const unsubEnd = h.terrain.on('loadend', onEnd)
+    expect(typeof unsubStart).toBe('function')
+    expect(typeof unsubEnd).toBe('function')
     expect(h.terrain.isLoading).toBe(true)
     expect(h.terrain.isLoaded).toBe(false)
 
@@ -120,7 +123,8 @@ describe('Terrain load status', () => {
     expect(ends).toHaveLength(2)
 
     // Unsubscribe stops further notifications.
-    h.terrain.off('loadstart', onStart).off('loadend', onEnd)
+    expect(h.terrain.off('loadstart', onStart)).toBeUndefined()
+    expect(h.terrain.off('loadend', onEnd)).toBeUndefined()
     h.triggerLoadStart()
     h.triggerLoadEnd()
     expect(starts).toHaveLength(1)

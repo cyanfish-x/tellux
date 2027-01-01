@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ViewerInteractionManager } from '../controls/ViewerInteractionManager'
-import { EntityManager } from '../entities/EntityManager'
+import { createEntityManager } from '../entities/EntityManager'
+import { getEntityRoot } from '../entities/Entity'
 import { EntityPicker } from '../sampling/EntityPicker'
 import type { LonLatHeightLike } from '../types'
 import { readLonLatHeight } from '../lonlat'
@@ -99,7 +100,7 @@ describe('EntityPicker', () => {
   it('keeps polygon raycaster picking independent from point and line tolerance', () => {
     const fixture = createEntityPickerFixture()
     const entity = fixture.entities.add({ id: 'polygon' })
-    entity.object3D.add(new THREE.Mesh(
+    getEntityRoot(entity)!.add(new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
       new THREE.MeshBasicMaterial()
     ))
@@ -129,6 +130,7 @@ describe('ViewerInteractionManager pick injection', () => {
       pickCartographic: () => null,
       pickNearest,
       pickAll,
+      implicitPick: true,
       scheduleAnimationFrame: (callback) => {
         mouseMoveFrame = callback
         return 1
@@ -168,7 +170,7 @@ function createEntityPickerFixture() {
     clientWidth: CANVAS_SIZE,
     clientHeight: CANVAS_SIZE
   } as HTMLCanvasElement
-  const entities = new EntityManager({
+  const entities = createEntityManager({
     scene,
     toVector3: (input: LonLatHeightLike, target: THREE.Vector3) => {
       const point = readLonLatHeight(input)

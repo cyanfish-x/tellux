@@ -1,11 +1,11 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
-import { HismManager } from '../../hism/core/HismManager'
+import { createHismManager, disposeHismManager } from '../../hism/core/HismManager'
 
 function createManager(showPickMarker?: boolean) {
   const scene = new THREE.Scene()
-  const manager = new HismManager({
+  const manager = createHismManager({
     scene,
     camera: new THREE.PerspectiveCamera(),
     domElement: { clientWidth: 1, clientHeight: 1 } as HTMLElement,
@@ -31,7 +31,7 @@ describe('HismManager.showPickMarker', () => {
     manager.showPickMarker = true
     expect(manager.showPickMarker).toBe(true)
     expect(scene.getObjectByName('tellux-hism-pick-marker')).toBeTruthy()
-    manager.dispose()
+    disposeHismManager(manager)
   })
 
   it('skips pick marker creation when initialized to false', () => {
@@ -39,6 +39,6 @@ describe('HismManager.showPickMarker', () => {
 
     expect(manager.showPickMarker).toBe(false)
     expect(scene.getObjectByName('tellux-hism-pick-marker')).toBeUndefined()
-    manager.dispose()
+    disposeHismManager(manager)
   })
 })

@@ -7,7 +7,12 @@ import { GroundPolylineGraphic } from './GroundPolylineGraphic'
 import { GroundPolygonGraphic } from './GroundPolygonGraphic'
 import { SymbolGraphic, type SymbolIconCache } from './SymbolGraphic'
 import type { FontRegistry } from './GlyphAtlas'
-import { PointGraphics, PolylineGraphics, PolygonGraphics, SymbolGraphics } from './EntityGraphics'
+import {
+  createPointGraphics,
+  createPolygonGraphics,
+  createPolylineGraphics,
+  createSymbolGraphics
+} from './EntityGraphics'
 import { tagObject3DWithEntity } from '../sampling/EntityPicker'
 import type {
   EllipsoidLike,
@@ -26,9 +31,33 @@ export interface EntityPickGraphics {
 }
 
 const entityPickGraphics = new WeakMap<Entity, EntityPickGraphics>()
+const entityInternal = new WeakMap<Entity, {
+  readonly root: THREE.Group
+  update: (deltaTime: number) => void
+  refreshColors: () => void
+  dispose: () => void
+}>()
+
+export let createEntity: (id: string, options: EntityOptions, context: EntityContext) => Entity
 
 export function getEntityPickGraphics(entity: Entity): EntityPickGraphics | undefined {
   return entityPickGraphics.get(entity)
+}
+
+export function getEntityRoot(entity: Entity): THREE.Group | undefined {
+  return entityInternal.get(entity)?.root
+}
+
+export function updateEntity(entity: Entity, deltaTime: number): void {
+  entityInternal.get(entity)?.update(deltaTime)
+}
+
+export function refreshEntityColors(entity: Entity): void {
+  entityInternal.get(entity)?.refreshColors()
+}
+
+export function disposeEntity(entity: Entity): void {
+  entityInternal.get(entity)?.dispose()
 }
 
 export interface EntityContext {
@@ -58,6 +87,10 @@ export interface EntityContext {
  * that share the same id, position and custom properties.
  */
 export class Entity {
+  static {
+    createEntity = (id, options, context) => new Entity(id, options, context)
+  }
+
   readonly id: string
   private root: THREE.Group
   private pointGraphic: PointGraphic | null = null
@@ -68,12 +101,12 @@ export class Entity {
   private symbolGraphic: SymbolGraphic | null = null
   private groundGroup: THREE.Group | null = null
   private groundClampRoot: THREE.Group | null = null
-  private currentPosition: LonLatHeightLike | undefined
+  private currentPosition: LonLatHeightLike | null
   private currentShow: boolean
   private isRemoved = false
   private readonly resolveColor: ResolveColor
 
-  constructor(
+  private constructor(
     id: string,
     options: EntityOptions,
     private readonly context: EntityContext
@@ -81,7 +114,7 @@ export class Entity {
     this.resolveColor = this.context.resolveColor ?? defaultResolveColor
     this.id = id
     this.currentShow = options.show ?? true
-    this.currentPosition = options.position
+    this.currentPosition = options.position ?? null
     if (options.properties) {
       Object.assign(this.properties, options.properties)
     }
@@ -136,6 +169,16 @@ export class Entity {
       },
       get symbol() {
         return self.symbolGraphic
+      }
+    })
+    entityInternal.set(this, {
+      get root() {
+        return self.root
+      },
+      update: (deltaTime) => self.#update(deltaTime),
+      refreshColors: () => self.#refreshColors(),
+      dispose: () => {
+        self.remove()
       }
     })
   }
@@ -241,11 +284,6 @@ export class Entity {
     return group
   }
 
-  /** 实体根 Object3D，由 EntityManager 挂到场景。Root Object3D, attached to the scene by EntityManager. */
-  get object3D() {
-    return this.root
-  }
-
   /** 实体是否已被移除。Whether this entity has been removed. */
   get removed(): boolean {
     return this.isRemoved
@@ -262,16 +300,22 @@ export class Entity {
     if (this.groundGroup) this.groundGroup.visible = value
   }
 
-  get position() {
+  /**
+   * 实体经纬高位置；未设置位置时为 `null`。
+   *
+   * Entity geographic position, or `null` when unset.
+   */
+  get position(): LonLatHeightLike | null {
     return this.currentPosition
   }
 
-  set position(value: LonLatHeightLike | undefined) {
+  set position(value: LonLatHeightLike | null | undefined) {
     if (this.isRemoved) return
-    this.currentPosition = value
-    if (value && (this.pointGraphic || this.symbolGraphic)) {
+    const next = value ?? null
+    this.currentPosition = next
+    if (next && (this.pointGraphic || this.symbolGraphic)) {
       const target = new THREE.Vector3()
-      this.context.toVector3(value, target)
+      this.context.toVector3(next, target)
       this.pointGraphic?.setPosition(target)
       this.symbolGraphic?.setPosition(target)
     }
@@ -279,37 +323,38 @@ export class Entity {
 
   /** 点图形句柄；未挂载时为 `null`。Point graphics handle, or `null`. */
   get point() {
-    return this.pointGraphic ? new PointGraphics(this.pointGraphic) : null
+    return this.pointGraphic ? createPointGraphics(this.pointGraphic) : null
   }
 
   /** 折线图形句柄（含贴地折线）；未挂载时为 `null`。Polyline graphics handle (including ground-clamped), or `null`. */
   get polyline() {
     const graphic = this.polylineGraphic ?? this.groundPolylineGraphic
-    return graphic ? new PolylineGraphics(graphic) : null
+    return graphic ? createPolylineGraphics(graphic) : null
   }
 
   /** 多边形图形句柄（含贴地多边形）；未挂载时为 `null`。Polygon graphics handle (including ground-clamped), or `null`. */
   get polygon() {
     const graphic = this.polygonGraphic ?? this.groundPolygonGraphic
-    return graphic ? new PolygonGraphics(graphic) : null
+    return graphic ? createPolygonGraphics(graphic) : null
   }
 
   /** Symbol 图形句柄；未挂载时为 `null`。Symbol graphics handle, or `null`. */
   get symbol() {
-    return this.symbolGraphic ? new SymbolGraphics(this.symbolGraphic) : null
+    return this.symbolGraphic ? createSymbolGraphics(this.symbolGraphic) : null
   }
 
   /** 自定义属性。Custom properties. */
   readonly properties: Record<string, unknown> = {}
 
-  update(deltaTime: number) {
+  #update(deltaTime: number) {
     if (this.isRemoved) return
     // 首期几何无动画，保留接口对齐 ModelManager.update。
     // First-phase geometry has no animation; the interface is kept to mirror ModelManager.update.
+    void deltaTime
   }
 
   /** 重新解析所有参与主画面色调映射的颜色。Re-resolves all tone-mapped colors. */
-  refreshColors() {
+  #refreshColors() {
     this.pointGraphic?.refreshColors()
     this.polylineGraphic?.refreshColors()
     this.polygonGraphic?.refreshColors()

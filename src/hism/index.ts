@@ -1,4 +1,13 @@
-export { HismManager, type HismManagerOptions } from './core/HismManager'
+export {
+  HismManager,
+  createHismManager,
+  disposeHismManager,
+  getHismRtcUniforms,
+  hideHismPickMarker,
+  resolveHismInstanceParts,
+  updateHismManager,
+  type HismManagerOptions
+} from './core/HismManager'
 export { HismCluster } from './core/HismCluster'
 export {
   cloneGeometryForHismInstancing,

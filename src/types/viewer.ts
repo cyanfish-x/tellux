@@ -1,11 +1,24 @@
-import type { CameraOrientation, CameraProjectionOptions } from '../Camera'
-import type { ImageryLayerOptions } from './imagery'
-import type { ViewerHighlightOptions } from './highlight'
-import type { ViewerPostProcessOptions, ViewerSceneOptions } from './scene'
-import type { TerrainOptions } from './terrain'
-import type { ViewerWidgetOptions } from './widgets'
+import type { CameraProjectionOptions } from '../Camera'
 import type { ClockOptions } from '../Clock'
+import type { EffectsOptions } from '../scene/EffectsSettings'
+import type { AnchorManagerAddOptions } from '../space/AnchorManager'
+import type { EntityOptions } from './entities'
+import type { ViewerHighlightOptions } from './highlight'
+import type { AddHismLayerOptions } from './hism'
+import type { ImageryLayerOptions } from './imagery'
+import type { AddModelOptions } from './models'
+import type {
+  EnvironmentOptions,
+  ViewerEntityTransparencyOptions,
+  ViewerSurfaceMaterialOptions
+} from './scene'
 import type { LonLatHeightLike } from './spatial'
+import type {
+  GlobeTileLoadingOptions,
+  Load3DTilesetOptions,
+  TerrainOptions
+} from './terrain'
+import type { ViewerWidgetOptions } from './widgets'
 
 /**
  * Viewer 使用的 Three.js renderer 类型。
@@ -21,35 +34,35 @@ export type ViewerRendererType = 'webgl' | 'webgpu'
  */
 export interface ViewerRendererOptions {
   /**
-   * Renderer 类型，默认 `webgl`。
+   * 渲染后端类型（V2），默认 `'webgl'`。
+   *
+   * Rendering backend type (V2). Defaults to `'webgl'`.
+   */
+  backend?: ViewerRendererType
+  /**
+   * Renderer 类型（兼容别名，请优先使用 {@link backend}），默认 `'webgl'`。
    *
    * WebGPU 目前是实验能力；首版会降级 WebGL-only 的大气、云和后处理。
    *
-   * Renderer type. Defaults to `webgl`.
+   * Renderer type (legacy alias; prefer {@link backend}). Defaults to `'webgl'`.
    *
    * WebGPU is experimental; the first version degrades WebGL-only atmosphere,
    * clouds, and post-processing features.
    */
   type?: ViewerRendererType
   /**
-   * 是否启用透明渲染背景，默认 `false`。
-   *
-   * 仅初始化可配置：canvas 的 alpha 在 renderer 构造时确定，运行时没有
-   * `viewer.renderer.transparent`。
+   * 是否启用透明渲染背景，默认 `false`。创建期配置，运行时通过 `viewer.renderer.transparent` 只读查询。
    *
    * Enables a transparent rendering background. Defaults to `false`.
-   *
-   * Init-only: canvas alpha is fixed when the renderer is constructed; there is
-   * no runtime `viewer.renderer.transparent`.
+   * Init-only; read at runtime via `viewer.renderer.transparent`.
    */
   transparent?: boolean
   /**
    * 是否启用 renderer 级抗锯齿（硬件 MSAA），必须在创建时决定。
-   * 图像空间抗锯齿见 {@link ViewerPostProcessOptions.smaa} / {@link ViewerPostProcessOptions.taa}，运行时可切。
+   * 图像空间抗锯齿见 `effects.antiAliasing`。
    *
    * Whether to enable renderer-level antialiasing (hardware MSAA). Must be
-   * decided at creation. Image-space AA is {@link ViewerPostProcessOptions.smaa}
-   * / {@link ViewerPostProcessOptions.taa} and can be toggled at runtime.
+   * decided at creation. Image-space AA is configured on `effects.antiAliasing`.
    */
   antialias?: boolean
   /**
@@ -62,16 +75,10 @@ export interface ViewerRendererOptions {
   /**
    * WebGPU renderer 是否强制使用 Three.js WebGL2 fallback backend。
    *
-   * 仅当 `type` 为 `webgpu` 时生效。这不是第二套后端选择：
-   * `type:'webgpu' + forceWebGL:true` 仍走 TSL 管线，WebGL-only 的大气、云和后处理
-   * **依然不可用**。它不等于 `type:'webgl'`。
+   * 仅当后端为 `'webgpu'` 时生效。
    *
    * Whether the WebGPU renderer should force Three.js' WebGL2 fallback backend.
-   *
-   * Only applies when `type` is `webgpu`. This is not a second backend selector:
-   * `type:'webgpu' + forceWebGL:true` still uses the TSL pipeline, so WebGL-only
-   * atmosphere, clouds, and post-processing remain unavailable. It is not
-   * equivalent to `type:'webgl'`.
+   * Only applies when the backend is `'webgpu'`.
    */
   forceWebGL?: boolean
   /**
@@ -83,139 +90,176 @@ export interface ViewerRendererOptions {
 }
 
 /**
- * 创建 {@link Viewer} 时使用的配置项。
+ * `scene.globe` 初始化配置（与运行时 `viewer.scene.globe` 同构）。
  *
- * Options used to create a {@link Viewer}.
+ * Initialization options for `scene.globe` (isomorphic with `viewer.scene.globe`).
+ */
+export interface ViewerGlobeOptions {
+  /** 是否显示地球表面，默认 `true`。Whether the globe surface is shown. Defaults to `true`. */
+  show?: boolean
+  /** 地球皮肤整体透明度，范围 `0` 到 `1`，默认 `1`。Globe skin opacity from `0` to `1`. Defaults to `1`. */
+  opacity?: number
+  /** 基础地球表面 PBR 材质参数。Base globe surface PBR material options. */
+  material?: ViewerSurfaceMaterialOptions
+  /** 裸球瓦片加载参数。Base globe tile loading options. */
+  tileLoading?: GlobeTileLoadingOptions
+  /** 唯一地形源配置。Singleton terrain source options. */
+  terrain?: TerrainOptions
+}
+
+/**
+ * `scene.entities` 初始化配置（与运行时 `viewer.scene.entities` 同构）。
+ *
+ * Initialization options for `scene.entities` (isomorphic with `viewer.scene.entities`).
+ */
+export interface ViewerSceneEntitiesOptions {
+  /** 实体透明渲染配置。Entity transparency rendering options. */
+  transparency?: ViewerEntityTransparencyOptions
+  /** 初始实体列表（仅作为初始化种子）。Initial entity list (seed only). */
+  items?: EntityOptions[]
+}
+
+/**
+ * `camera.controls` 初始化配置（与运行时 `viewer.camera.controls` 同构）。
+ *
+ * Initialization options for `camera.controls` (isomorphic with `viewer.camera.controls`).
+ */
+export interface ViewerCameraControlsOptions {
+  /** 是否响应指针交互，默认 `true`。Whether pointer interaction is enabled. Defaults to `true`. */
+  enabled?: boolean
+  /** 是否启用阻尼，默认 `true`。Whether damping is enabled. Defaults to `true`. */
+  enableDamping?: boolean
+  /** 阻尼系数。Damping factor. */
+  dampingFactor?: number
+  /** 最小相机距离（米）。Minimum camera distance in meters. */
+  minDistance?: number
+  /** 最大相机距离（米）。Maximum camera distance in meters. */
+  maxDistance?: number
+  /** 最小俯仰角（度，`-90` 到 `90`）。Minimum pitch in degrees (`-90` to `90`). */
+  minPitch?: number
+  /** 最大俯仰角（度，`-90` 到 `90`）。Maximum pitch in degrees (`-90` to `90`). */
+  maxPitch?: number
+  /** 旋转速度。Rotation speed. */
+  rotationSpeed?: number
+  /** 缩放速度。Zoom speed. */
+  zoomSpeed?: number
+}
+
+/**
+ * `resources` 初始化配置，创建时确定实例隔离路径。
+ *
+ * Initialization options for `resources`, isolating asset paths per Viewer instance.
+ */
+export interface ViewerResourcesOptions {
+  /** 静态资源父级目录。Parent directory for Tellux static assets. */
+  baseUrl?: string
+  /** Draco 解码器 URL 路径，默认 `'/draco/'`。Public URL path for Draco decoder files. Defaults to `'/draco/'`. */
+  dracoDecoderPath?: string
+}
+
+/**
+ * `viewer.resources` 只读快照。
+ *
+ * Read-only snapshot exposed on `viewer.resources`.
+ */
+export interface ViewerResourcesSnapshot {
+  /** 静态资源父级目录。Parent directory for Tellux static assets. */
+  readonly baseUrl: string
+  /** Draco 解码器 URL 路径。Public URL path for Draco decoder files. */
+  readonly dracoDecoderPath: string
+}
+
+/**
+ * 创建 {@link Viewer} 时使用的 V2 声明式同构配置项。
+ *
+ * V2 declarative isomorphic options used to create a {@link Viewer} via
+ * {@link Viewer.create}.
  */
 export interface ViewerOptions {
   /**
-   * 初始表面叠加图层列表。
+   * 渲染器配置（与运行时 `viewer.renderer` 同构）。
    *
-   * 图层会按数组顺序从下到上贴到裸球或地形表面。
-   *
-   * Initial surface overlay layer list.
-   *
-   * Layers are drawn from bottom to top on the globe or terrain surface.
-   */
-  overlays?: ImageryLayerOptions[]
-  /**
-   * 地形瓦片资源配置。
-   *
-   * 支持 Cesium quantized-mesh URL / Ion 地形，以及天地图 swdx `elv_c` 高程地形。
-   *
-   * Terrain tile resource options.
-   *
-   * Supports Cesium quantized-mesh URL / Ion terrain and Tianditu swdx `elv_c`
-   * heightmap terrain.
-   */
-  terrain?: TerrainOptions
-  /**
-   * 初始相机视角。与运行时 {@link Camera.setView} 同构，并另含投影参数。
-   *
-   * 一旦提供 `destination`，高度必填。省略 `destination` 时使用默认初始视角。
-   *
-   * Initial camera view. Isomorphic with runtime {@link Camera.setView}, plus
-   * projection parameters.
-   *
-   * When `destination` is provided, height is required. Omitting `destination`
-   * uses the default initial view.
-   */
-  camera?: {
-    /**
-     * 初始相机位置。高度必填；初始化不存在「保持当前高度」。
-     *
-     * Initial camera position. Height is required; there is no current height
-     * to keep at initialization.
-     */
-    destination?: LonLatHeightLike
-    /** 初始相机姿态。Initial camera orientation. */
-    orientation?: CameraOrientation
-    /** 透视投影参数，仅初始化可配置。Perspective projection; init-only. */
-    projection?: CameraProjectionOptions
-  }
-  /**
-   * 初始场景时钟配置。
-   *
-   * `currentTime` 支持 `Date`、日期字符串或毫秒时间戳；运行时请通过
-   * `viewer.clock.currentTime = date` 赋值有效的 `Date` 对象。
-   * 启用 `widgets.timeline` 且未显式设置 `shouldAnimate` 时默认自动推进；若
-   * `currentTime` 和 `multiplier` 也省略，则从当前真实时间开始以 `1×` 流动。
-   *
-   * Initial scene clock options.
-   *
-   * `currentTime` accepts a `Date`, date string, or millisecond timestamp.
-   * At runtime, assign a valid `Date` through `viewer.clock.currentTime = date`.
-   * When `widgets.timeline` is enabled and `shouldAnimate` is omitted, time
-   * advances by default. If `currentTime` and `multiplier` are also omitted,
-   * it starts at the current system time and follows real time at `1x`.
-   */
-  clock?: ClockOptions
-  /**
-   * 初始场景配置。
-   *
-   * Initial scene options.
-   */
-  scene?: ViewerSceneOptions
-  /**
-   * 初始后处理配置。与运行时 {@link Viewer.postProcess} 同构。
-   *
-   * Initial post-process options. Isomorphic with runtime {@link Viewer.postProcess}.
-   */
-  postProcess?: ViewerPostProcessOptions
-  /**
-   * 初始高亮样式。与运行时 {@link Viewer.highlighter} 的 `outline` / `overlay` 同构。
-   *
-   * Initial highlight style. Isomorphic with runtime {@link Viewer.highlighter}
-   * `outline` / `overlay`.
-   */
-  highlighter?: ViewerHighlightOptions
-  /**
-   * 为 `true` 时自动启动渲染循环。
-   *
-   * 默认 `true`。接入外部渲染循环时可设为 `false`，并手动调用 {@link Viewer.render}。
-   *
-   * Starts the render loop automatically when `true`.
-   *
-   * Defaults to `true`. Set this to `false` when integrating with an external
-   * render loop and call {@link Viewer.render} yourself.
-   */
-  useDefaultRenderLoop?: boolean
-  /**
-   * 内置控件配置。
-   *
-   * Built-in widget options.
-   */
-  widgets?: ViewerWidgetOptions
-  /**
-   * Three.js renderer 配置。
-   *
-   * Three.js renderer options.
+   * Renderer options (isomorphic with `viewer.renderer`).
    */
   renderer?: ViewerRendererOptions
   /**
-   * Draco 解码器文件的公开 URL 路径。
+   * 初始场景配置（与运行时 `viewer.scene` 同构）。
    *
-   * 默认 `/draco/`，对应 three.js 完整 Draco decoder（同时支持 glTF mesh 与点云）。
-   * 若只加载 glTF mesh、需要更小的 wasm，可改为 `/draco/gltf/`。
-   *
-   * Public URL path for Draco decoder files.
-   *
-   * Defaults to `/draco/`, the full three.js Draco decoder (meshes and point clouds).
-   * Use `/draco/gltf/` only when you need the smaller glTF-only decoder.
+   * Initial scene options (isomorphic with `viewer.scene`).
    */
-  dracoDecoderPath?: string
-  /**
-   * HISM 子系统选项。
-   *
-   * HISM subsystem options.
-   */
-  hism?: {
-    /**
-     * 拾取时是否显示黄色命中点标记，默认 `true`。与运行时 {@link HismManager.showPickMarker} 同构。
-     *
-     * Whether to show the yellow pick-point marker. Defaults to `true`.
-     * Isomorphic with runtime {@link HismManager.showPickMarker}.
-     */
-    showPickMarker?: boolean
+  scene?: {
+    /** 地球表面与唯一地形源配置。Globe surface and singleton terrain options. */
+    globe?: ViewerGlobeOptions
+    /** 自然环境配置（大气、天空、光照、体积云）。Natural environment options. */
+    environment?: EnvironmentOptions
+    /** 初始表面叠加图层列表。Initial surface overlay layer list. */
+    overlays?: ImageryLayerOptions[]
+    /** 初始 3D Tiles 集合列表。Initial 3D Tiles collection list. */
+    tilesets?: Load3DTilesetOptions[]
+    /** 初始 glTF 模型集合列表。Initial glTF model collection list. */
+    models?: AddModelOptions[]
+    /** 实体透明模式与初始实体列表。Entity transparency and initial entity items. */
+    entities?: ViewerSceneEntitiesOptions
+    /** 初始批量实例图层列表。Initial instanced layer list. */
+    instances?: AddHismLayerOptions[]
+    /** 初始局部锚点列表。Initial local anchor list. */
+    anchors?: AnchorManagerAddOptions[]
   }
+  /**
+   * 初始相机视角与控制器配置（与运行时 `viewer.camera` 同构）。
+   *
+   * Initial camera view and controls options (isomorphic with `viewer.camera`).
+   */
+  camera?: {
+    /** 初始相机经纬高（度 / 米，高度必填）。Initial camera position (height required). */
+    position?: LonLatHeightLike
+    /** 初始航向角（度）。Initial heading in degrees. */
+    heading?: number
+    /** 初始俯仰角（度）。Initial pitch in degrees. */
+    pitch?: number
+    /** 初始翻滚角（度）。Initial roll in degrees. */
+    roll?: number
+    /** 透视投影参数，仅初始化可配置。Perspective projection parameters; init-only. */
+    projection?: CameraProjectionOptions
+    /** 控制器参数。Camera controls options. */
+    controls?: ViewerCameraControlsOptions
+    /** 是否允许相机穿入地下，默认 `false`。Whether camera may go underground. Defaults to `false`. */
+    allowUnderground?: boolean
+  }
+  /**
+   * 初始场景时钟配置（与运行时 `viewer.clock` 同构）。
+   *
+   * Initial scene clock options (isomorphic with `viewer.clock`).
+   */
+  clock?: ClockOptions
+  /**
+   * 初始内置画面效果配置（与运行时 `viewer.effects` 同构）。
+   *
+   * Initial built-in visual effects options (isomorphic with `viewer.effects`).
+   */
+  effects?: EffectsOptions
+  /**
+   * 初始高亮样式配置（与运行时 `viewer.highlight` 同构）。
+   *
+   * Initial highlight style options (isomorphic with `viewer.highlight`).
+   */
+  highlight?: ViewerHighlightOptions
+  /**
+   * 实例级资源路径配置（运行时只读映射至 `viewer.resources`）。
+   *
+   * Per-instance resource path options (exposed read-only on `viewer.resources`).
+   */
+  resources?: ViewerResourcesOptions
+  /**
+   * 内置挂件初始可见性与 UI 配置（与运行时 `viewer.widgets` 同构）。
+   *
+   * Built-in widget initial visibility and UI options (isomorphic with `viewer.widgets`).
+   */
+  widgets?: ViewerWidgetOptions
+  /**
+   * 为 `true` 时自动启动渲染循环，默认 `true`。
+   *
+   * Starts the render loop automatically when `true`. Defaults to `true`.
+   */
+  useDefaultRenderLoop?: boolean
 }

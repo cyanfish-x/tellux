@@ -56,6 +56,7 @@ function createManager(
       pickCartographic: () => null,
       pickNearest,
       pickAll: vi.fn(() => []),
+      implicitPick: true,
       scheduleAnimationFrame: scheduler.schedule,
       cancelAnimationFrame: scheduler.cancel
     }),

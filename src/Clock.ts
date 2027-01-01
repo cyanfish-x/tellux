@@ -1,3 +1,6 @@
+import { TypedEventBus } from './lifecycle/TypedEventBus'
+import type { EventListenerOptions, Unsubscribe } from './types/events'
+
 /**
  * 时钟初始化支持的时间输入。
  *
@@ -95,8 +98,7 @@ export class Clock {
   private currentDate: Date
   private isAnimating: boolean
   private currentMultiplier: number
-  private readonly changeListeners = new Set<ClockEventListener<'change'>>()
-  private readonly tickListeners = new Set<ClockEventListener<'tick'>>()
+  private readonly eventBus = new TypedEventBus<ClockEventMap>()
 
   constructor(options: ClockOptions = {}) {
     this.currentDate = resolveDateTime(options.currentTime ?? new Date())
@@ -155,17 +157,29 @@ export class Clock {
   }
 
   /**
-   * 注册时钟事件监听函数。
+   * 注册时钟事件监听函数，返回幂等退订函数。
    *
-   * Registers a clock event listener.
+   * Registers a clock event listener and returns an idempotent unsubscribe function.
    */
-  on<T extends keyof ClockEventMap>(type: T, listener: ClockEventListener<T>) {
-    if (type === 'change') {
-      this.changeListeners.add(listener as ClockEventListener<'change'>)
-    } else {
-      this.tickListeners.add(listener as ClockEventListener<'tick'>)
-    }
-    return this
+  on<T extends keyof ClockEventMap>(
+    type: T,
+    listener: ClockEventListener<T>,
+    options?: EventListenerOptions
+  ): Unsubscribe {
+    return this.eventBus.on(type, listener, options)
+  }
+
+  /**
+   * 注册单次时钟事件监听函数（触发一次后自动移除），返回幂等退订函数。
+   *
+   * Registers a one-shot clock event listener and returns an idempotent unsubscribe function.
+   */
+  once<T extends keyof ClockEventMap>(
+    type: T,
+    listener: ClockEventListener<T>,
+    options?: EventListenerOptions
+  ): Unsubscribe {
+    return this.eventBus.once(type, listener, options)
   }
 
   /**
@@ -173,13 +187,8 @@ export class Clock {
    *
    * Removes a clock event listener.
    */
-  off<T extends keyof ClockEventMap>(type: T, listener: ClockEventListener<T>) {
-    if (type === 'change') {
-      this.changeListeners.delete(listener as ClockEventListener<'change'>)
-    } else {
-      this.tickListeners.delete(listener as ClockEventListener<'tick'>)
-    }
-    return this
+  off<T extends keyof ClockEventMap>(type: T, listener: ClockEventListener<T>): void {
+    this.eventBus.off(type, listener)
   }
 
   /**
@@ -210,7 +219,7 @@ export class Clock {
       deltaSeconds,
       simulationDeltaSeconds
     }
-    for (const listener of [...this.tickListeners]) listener(event)
+    this.eventBus.emit('tick', event)
 
     return this.currentTime
   }
@@ -230,7 +239,7 @@ export class Clock {
       deltaSeconds,
       simulationDeltaSeconds
     }
-    for (const listener of [...this.changeListeners]) listener(event)
+    this.eventBus.emit('change', event)
   }
 }
 

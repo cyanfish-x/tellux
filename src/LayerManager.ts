@@ -12,13 +12,27 @@ export type ImageryLayerChange =
   | { type: 'style'; layer: ImageryLayer }
   | { type: 'metadata'; layer: ImageryLayer }
 
-type LayersChangedCallback = (layers: ImageryLayer[], change: ImageryLayerChange) => void
-type ImageryLayerOwner = {
+export type LayersChangedCallback = (layers: ImageryLayer[], change: ImageryLayerChange) => void
+export type ImageryLayerOwner = {
   manager?: LayerManager
   remove(id: string): boolean
   move(id: string, index: number): boolean
   update(change: Omit<ImageryLayerChange, 'layer'>): void
 }
+
+export type ImageryLayerCreateOptions =
+  Required<Pick<ImageryLayerOptions, 'id' | 'source'>> &
+  Omit<ImageryLayerOptions, 'id' | 'source'>
+
+export let createImageryLayer: (
+  options: ImageryLayerCreateOptions,
+  owner: ImageryLayerOwner
+) => ImageryLayer
+
+export let createLayerManager: (
+  initialLayers: ImageryLayerOptions[] | undefined,
+  onLayersChanged: LayersChangedCallback
+) => LayerManager
 
 type ImageryLayerLifecycle = {
   resolve: () => boolean
@@ -49,6 +63,10 @@ export function rejectImageryLayerReady(layer: ImageryLayer, reason: unknown): b
  * snapshot or Viewer, and repeated removal returns `false`.
  */
 export class ImageryLayer {
+  static {
+    createImageryLayer = (options, owner) => new ImageryLayer(options, owner)
+  }
+
   /** 图层 id。Layer id. */
   readonly id: string
   /** 图层数据源。Layer data source. */
@@ -56,18 +74,18 @@ export class ImageryLayer {
   /** 初始化完成 Promise；异步源加载失败或加载中移除时拒绝。Promise settling with layer initialization outcome. */
   readonly ready: Promise<ImageryLayer>
   private readonly loadable: LoadableController<ImageryLayer>
-  private currentName: string | undefined
+  private currentName: string | null
   private currentVisible: boolean
   private currentStyle: ImageryLayerStyleOptions
   private _removed = false
 
-  constructor(
-    options: Required<Pick<ImageryLayerOptions, 'id' | 'source'>> & Omit<ImageryLayerOptions, 'id' | 'source'>,
+  private constructor(
+    options: ImageryLayerCreateOptions,
     owner: ImageryLayerOwner
   ) {
     this.id = options.id
     this.source = options.source
-    this.currentName = options.name
+    this.currentName = options.name ?? null
     this.currentVisible = options.show ?? true
     this.currentStyle = {
       opacity: 1,
@@ -114,17 +132,18 @@ export class ImageryLayer {
     return this.loadable.error
   }
 
-  /** 获取图层名称。Gets the layer name. */
-  getName() {
+  /** 获取图层名称；未设置名称时返回 `null`。Gets the layer name, or `null` when unset. */
+  getName(): string | null {
     return this.currentName
   }
 
   /** 设置图层名称。Sets the layer name. */
-  setName(name: string | undefined) {
+  setName(name: string | null | undefined) {
     const owner = imageryLayerOwners.get(this)
-    if (!owner || this.currentName === name) return this
+    const next = name ?? null
+    if (!owner || this.currentName === next) return this
 
-    this.currentName = name
+    this.currentName = next
     owner.update({ type: 'metadata' })
     return this
   }
@@ -195,10 +214,15 @@ const imageryLayerRemovers = new WeakMap<ImageryLayer, () => void>()
  * Surface overlay layer manager (raster and vector overlays).
  */
 export class LayerManager implements Iterable<ImageryLayer> {
+  static {
+    createLayerManager = (initialLayers = [], onLayersChanged) =>
+      new LayerManager(initialLayers, onLayersChanged)
+  }
+
   private readonly layers: ImageryLayer[] = []
   private nextLayerId = 0
 
-  constructor(
+  private constructor(
     initialLayers: ImageryLayerOptions[] = [],
     private readonly onLayersChanged: LayersChangedCallback
   ) {
@@ -316,7 +340,7 @@ export class LayerManager implements Iterable<ImageryLayer> {
       throw new Error(`LayerManager: imagery layer "${id}" already exists.`)
     }
 
-    const layer: ImageryLayer = new ImageryLayer({
+    const layer: ImageryLayer = createImageryLayer({
       ...options,
       id
     }, {

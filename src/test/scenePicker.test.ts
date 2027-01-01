@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { ScenePicker } from '../sampling/ScenePicker'
+
 function createPicker(overrides: {
   entityPick?: ReturnType<typeof vi.fn>
   entityPickEntities?: ReturnType<typeof vi.fn>
@@ -99,8 +100,11 @@ describe('ScenePicker', () => {
     const hit = fixture.picker.pick({ x: 1, y: 2 })
     expect(hit).toEqual({
       type: 'tilesFeature',
+      target: feature,
       distance: 10,
-      feature
+      screenPosition: { x: 1, y: 2 },
+      worldPosition: feature.point,
+      position: feature.cartographic
     })
     expect(hit?.type).toBe('tilesFeature')
     expect(fixture.entityPick).toHaveBeenCalledTimes(1)
@@ -138,7 +142,7 @@ describe('ScenePicker', () => {
 
     const hits = fixture.picker.pickAll({ x: 3, y: 4 })
     expect(hits.map((h) => h.distance)).toEqual([5, 15, 50])
-    expect(hits[0]).toMatchObject({ type: 'entity', entity: nearEntity })
+    expect(hits[0]).toMatchObject({ type: 'entity', target: nearEntity.entity })
     expect(fixture.hismPick).not.toHaveBeenCalled()
   })
 
@@ -199,9 +203,9 @@ describe('ScenePicker', () => {
     expect(hits.map((hit) => hit.distance)).toEqual([8, 12, 24, 32])
     expect(hits.map((hit) => hit.type)).toEqual([
       'tilesFeature',
-      'hismInstance',
+      'instance',
       'tilesFeature',
-      'hismInstance'
+      'instance'
     ])
     expect(fixture.hismPickAll).toHaveBeenCalledOnce()
     expect(fixture.tilesPickAll).toHaveBeenCalledOnce()
@@ -267,7 +271,7 @@ describe('ScenePicker', () => {
     expect(fixture.tilesPick).not.toHaveBeenCalled()
   })
 
-  it('skips hismInstance when no HISM layers are registered', () => {
+  it('skips instance layer when no HISM layers are registered', () => {
     const fixture = createPicker({
       hismList: vi.fn(() => []),
       hismPick: vi.fn(() => ({

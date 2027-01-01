@@ -32,6 +32,22 @@ export interface ViewerControls {
   minAltitude: number
   /** 最大俯仰（弧度）。Maximum pitch in radians. */
   maxAltitude: number
+  /**
+   * 最小俯仰角（度，垂直向下 `-90°`，水平 `0°`，仰视向上为正）。
+   * 需满足 `-90 <= minPitch <= maxPitch <= 90`。
+   *
+   * Minimum pitch in degrees (`-90°` straight down, `0°` horizon, positive upward).
+   * Must satisfy `-90 <= minPitch <= maxPitch <= 90`.
+   */
+  minPitch: number
+  /**
+   * 最大俯仰角（度，垂直向下 `-90°`，水平 `0°`，仰视向上为正）。
+   * 需满足 `-90 <= minPitch <= maxPitch <= 90`。
+   *
+   * Maximum pitch in degrees (`-90°` straight down, `0°` horizon, positive upward).
+   * Must satisfy `-90 <= minPitch <= maxPitch <= 90`.
+   */
+  maxPitch: number
   /** 旋转速度。Rotation speed. */
   rotationSpeed: number
   /** 缩放速度。Zoom speed. */

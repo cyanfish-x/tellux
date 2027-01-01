@@ -48,14 +48,23 @@ export interface GltfModelOptions {
    */
   lighting?: GltfModelLightingMode
   /**
-   * 模型放置坐标。数组输入顺序为 `[经度, 纬度, 高度]`；对象输入使用
+   * 模型放置坐标（V2）。数组输入顺序为 `[经度, 纬度, 高度]`；对象输入使用
    * `{ longitude, latitude, height }`。
    *
-   * Model placement coordinates. Tuple input order is
+   * Model placement coordinates (V2). Tuple input order is
    * `[longitude, latitude, height]`; object input uses
    * `{ longitude, latitude, height }`.
    */
-  coordinates: LonLatHeightLike
+  position?: LonLatHeightLike
+  /**
+   * 模型放置坐标（过渡别名，请改用 {@link position}）。数组输入顺序为
+   * `[经度, 纬度, 高度]`；对象输入使用 `{ longitude, latitude, height }`。
+   *
+   * Model placement coordinates (transition alias; prefer {@link position}).
+   * Tuple input order is `[longitude, latitude, height]`; object input uses
+   * `{ longitude, latitude, height }`.
+   */
+  coordinates?: LonLatHeightLike
   /**
    * 模型缩放。传入数字时使用等比缩放；传入数组时分别缩放 x/y/z。
    *

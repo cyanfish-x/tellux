@@ -3,6 +3,7 @@ import * as TilesRendererPlugins from '3d-tiles-renderer/plugins'
 import type { ImageOverlay } from '3d-tiles-renderer/plugins'
 import type { ImageryLayer } from '../LayerManager'
 import type { SurfaceMaterialOptions } from '../materials/materialMode'
+import type { GlobeTileLoadingOptions } from '../types'
 import {
   type ImageryOverlayContext,
   type ImageryOverlayFactory
@@ -38,6 +39,7 @@ export type SurfaceTilesetFactoryOptions = {
   getSurfaceMaterialMode: () => ResolvedSurfaceMaterialMode
   getSurfaceMaterialOptions: () => SurfaceMaterialOptions
   getGlobeOpacity?: () => number
+  getTileLoading?: () => Required<GlobeTileLoadingOptions>
   useDirectOverlayTexture: boolean
   overlayDayNightParams?: OverlayDayNightParams
   registerCommonTilesetPlugins: (tileset: TilesRenderer) => void
@@ -60,7 +62,11 @@ export class SurfaceTilesetFactory {
 
   create(layers: ImageryLayer[], getLayerOrder: (layer: ImageryLayer) => number): SurfaceTilesetCreation {
     const tileset = new TilesRenderer()
-    const imageryContext = this.options.imageryOverlayFactory.createContext(layers, getLayerOrder)
+    const tileLoading = this.options.getTileLoading?.()
+    const imageryContext = this.options.imageryOverlayFactory.createContext(layers, getLayerOrder, {
+      resolution: tileLoading?.imageryResolution,
+      enableTileSplitting: tileLoading?.enableTileSplitting
+    })
     const tilingOverlay = imageryContext.overlays.values().next().value ?? null
     const generatedSurfaceOverlay =
       tilingOverlay && this.options.useDirectOverlayTexture
@@ -84,6 +90,11 @@ export class SurfaceTilesetFactory {
     ))
     tileset.registerPlugin(surfaceMaterialPlugin)
     this.options.registerCommonTilesetPlugins(tileset)
+    // GeneratedSurfacePlugin overwrites tileset.errorTarget = 1 during init,
+    // so apply the user/default globe tileLoading.errorTarget after plugin registration.
+    if (tileLoading) {
+      tileset.errorTarget = tileLoading.errorTarget
+    }
 
     return {
       tileset,

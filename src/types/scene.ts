@@ -140,6 +140,115 @@ export interface ViewerEntityOptions {
 }
 
 /**
+ * `scene.environment.atmosphere` 初始化配置（V2）。
+ *
+ * Initialization options for `scene.environment.atmosphere` (V2).
+ */
+export interface EnvironmentAtmosphereOptions {
+  /** 是否启用大气天空和空气透视，默认 `true`。Enables atmospheric sky and aerial perspective. Defaults to `true`. */
+  show?: boolean
+  /** 空气散射配置。Atmospheric scattering options. */
+  scattering?: ViewerAtmosphereScatteringOptions
+  /** 云影和大气阴影配置。Cloud shadow and atmosphere shadow options. */
+  shadow?: ViewerAtmosphereShadowOptions
+}
+
+/**
+ * `scene.environment.sky` 太阳盘配置（V2）。
+ *
+ * Sun disc options for `scene.environment.sky` (V2).
+ */
+export interface EnvironmentSkySunOptions {
+  /** 是否绘制太阳盘，默认 `true`。Renders the sun disc in the sky. Defaults to `true`. */
+  show?: boolean
+  /** 太阳角半径（弧度），默认 `0.004675`。Sun angular radius in radians. Defaults to `0.004675`. */
+  angularRadius?: number
+}
+
+/**
+ * `scene.environment.sky` 月亮盘配置（V2）。
+ *
+ * Moon disc options for `scene.environment.sky` (V2).
+ */
+export interface EnvironmentSkyMoonOptions {
+  /** 是否绘制月亮盘，默认 `true`。Renders the moon disc in the sky. Defaults to `true`. */
+  show?: boolean
+  /** 月亮角半径（弧度），默认 `0.0045`。Moon angular radius in radians. Defaults to `0.0045`. */
+  angularRadius?: number
+  /** 月光辐射亮度缩放，默认 `1`。Lunar radiance scale. Defaults to `1`. */
+  radianceScale?: number
+}
+
+/**
+ * `scene.environment.sky` 初始化配置（V2）。
+ *
+ * Initialization options for `scene.environment.sky` (V2).
+ */
+export interface EnvironmentSkyOptions {
+  /** 是否显示天空元素，默认 `true`。Whether sky elements are shown. Defaults to `true`. */
+  show?: boolean
+  /** 太阳盘配置。传 `boolean` 等价于 `{ show }`。Sun disc options. */
+  sun?: boolean | EnvironmentSkySunOptions
+  /** 月亮盘配置。传 `boolean` 等价于 `{ show }`。Moon disc options. */
+  moon?: boolean | EnvironmentSkyMoonOptions
+  /** 星空配置。传 `boolean` 等价于 `{ show }`。Star field options. */
+  stars?: boolean | ViewerAtmosphereStarsOptions
+  /** 天空地面项配置。传 `boolean` 等价于 `{ show }`。Sky ground term options. */
+  ground?: boolean | { show?: boolean }
+}
+
+/**
+ * `scene.environment.lighting` 光源开关与强度配置（V2）。
+ *
+ * Light source enable/intensity options for `scene.environment.lighting` (V2).
+ */
+export interface EnvironmentLightSourceOptions {
+  /** 是否启用该光源。Whether this light source is enabled. */
+  enabled?: boolean
+  /** 光照强度缩放。Light irradiance intensity scale. */
+  intensity?: number
+}
+
+/**
+ * `scene.environment.lighting` 初始化配置（V2）。
+ *
+ * Initialization options for `scene.environment.lighting` (V2).
+ */
+export interface EnvironmentLightingOptions {
+  /** 大气光照模式，默认 `'post-process'`。Atmosphere lighting mode. Defaults to `'post-process'`. */
+  mode?: AtmosphereLightingMode
+  /** 后处理光照的反照率缩放，默认 `1`。Albedo scale for post-process lighting. Defaults to `1`. */
+  albedoScale?: number
+  /** 太阳直射光照配置。Direct sun lighting options. */
+  sun?: boolean | EnvironmentLightSourceOptions
+  /** 天空环境光照配置。Sky irradiance lighting options. */
+  sky?: boolean | EnvironmentLightSourceOptions
+  /** 夜间兜底环境光配置。Fallback ambient fill light options. */
+  ambient?: boolean | EnvironmentLightSourceOptions
+  /** 夜间光照配置。Nighttime lighting options. */
+  night?: ViewerAtmosphereNightOptions
+  /** 光度单位配置。Photometric unit options. */
+  photometric?: boolean | ViewerAtmospherePhotometricOptions
+}
+
+/**
+ * `scene.environment` 初始化配置（V2 单一状态源，与运行时同构）。
+ *
+ * Initialization options for `scene.environment` (V2 single source of truth,
+ * isomorphic with runtime).
+ */
+export interface EnvironmentOptions {
+  /** 大气配置。Atmosphere options. */
+  atmosphere?: EnvironmentAtmosphereOptions
+  /** 天空配置。Sky options. */
+  sky?: EnvironmentSkyOptions
+  /** 光照配置。Lighting options. */
+  lighting?: EnvironmentLightingOptions
+  /** 体积云配置。Volumetric cloud options. */
+  clouds?: ViewerCloudOptions
+}
+
+/**
  * Viewer 大气配置。
  *
  * Viewer atmosphere options.

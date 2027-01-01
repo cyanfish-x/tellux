@@ -6,6 +6,13 @@ import type { GroundPolylineGraphic } from './GroundPolylineGraphic'
 import type { GroundPolygonGraphic } from './GroundPolygonGraphic'
 import type { SymbolGraphic } from './SymbolGraphic'
 
+export let createPointGraphics: (graphic: PointGraphic) => PointGraphics
+export let createPolylineGraphics: (graphic: PolylineGraphic | GroundPolylineGraphic) => PolylineGraphics
+export let createPolygonGraphics: (graphic: PolygonGraphic | GroundPolygonGraphic) => PolygonGraphics
+export let createSymbolGraphics: (graphic: SymbolGraphic) => SymbolGraphics
+export let createIconGraphics: (graphic: SymbolGraphic) => IconGraphics
+export let createTextGraphics: (graphic: SymbolGraphic) => TextGraphics
+
 /**
  * 点图形运行时句柄。修改字段会即时反映到渲染。
  *
@@ -13,7 +20,11 @@ import type { SymbolGraphic } from './SymbolGraphic'
  * immediately.
  */
 export class PointGraphics {
-  constructor(private readonly graphic: PointGraphic) {}
+  static {
+    createPointGraphics = (graphic) => new PointGraphics(graphic)
+  }
+
+  private constructor(private readonly graphic: PointGraphic) {}
 
   get color() {
     return this.graphic.color
@@ -40,12 +51,12 @@ export class PointGraphics {
   }
 
   /**
-   * 描边句柄；初始化未提供 outline 时为 undefined。点和文字的宽度 0 隐藏描边，正数恢复。
-   * Outline handle, or undefined when omitted at init. For points and text, width 0 hides it; a positive width restores it.
+   * 描边句柄；初始化未提供 outline 时为 `null`。点和文字的宽度 0 隐藏描边，正数恢复。
+   * Outline handle, or `null` when omitted at init. For points and text, width 0 hides it; a positive width restores it.
    */
   get outline() {
     const graphic = this.graphic
-    if (!graphic.hasOutline) return undefined
+    if (!graphic.hasOutline) return null
     return {
       /** 描边颜色。Outline color. */
       get color() { return graphic.outlineColor },
@@ -63,7 +74,11 @@ export class PointGraphics {
  * Runtime handle for polyline graphics (covers both floating and ground-clamped polylines).
  */
 export class PolylineGraphics {
-  constructor(private readonly graphic: PolylineGraphic | GroundPolylineGraphic) {}
+  static {
+    createPolylineGraphics = (graphic) => new PolylineGraphics(graphic)
+  }
+
+  private constructor(private readonly graphic: PolylineGraphic | GroundPolylineGraphic) {}
 
   get color() {
     return this.graphic.color
@@ -96,7 +111,11 @@ export class PolylineGraphics {
  * Runtime handle for polygon graphics (covers both floating and ground-clamped polygons).
  */
 export class PolygonGraphics {
-  constructor(private readonly graphic: PolygonGraphic | GroundPolygonGraphic) {}
+  static {
+    createPolygonGraphics = (graphic) => new PolygonGraphics(graphic)
+  }
+
+  private constructor(private readonly graphic: PolygonGraphic | GroundPolygonGraphic) {}
 
   get color() {
     return this.graphic.color
@@ -107,12 +126,12 @@ export class PolygonGraphics {
   }
 
   /**
-   * 描边句柄；初始化未提供 outline 时为 undefined。点和文字的宽度 0 隐藏描边，正数恢复。
-   * Outline handle, or undefined when omitted at init. For points and text, width 0 hides it; a positive width restores it.
+   * 描边句柄；初始化未提供 outline 时为 `null`。点和文字的宽度 0 隐藏描边，正数恢复。
+   * Outline handle, or `null` when omitted at init. For points and text, width 0 hides it; a positive width restores it.
    */
   get outline() {
     const graphic = this.graphic
-    if (!('hasOutline' in graphic) || !graphic.hasOutline) return undefined
+    if (!('hasOutline' in graphic) || !graphic.hasOutline) return null
     return {
       /** 描边颜色。Outline color. */
       get color() { return graphic.outlineColor },
@@ -136,16 +155,20 @@ export class PolygonGraphics {
  * immediately.
  */
 export class SymbolGraphics {
-  constructor(private readonly graphic: SymbolGraphic) {}
+  static {
+    createSymbolGraphics = (graphic) => new SymbolGraphics(graphic)
+  }
+
+  private constructor(private readonly graphic: SymbolGraphic) {}
 
   /** 图标句柄；未配置 icon 时为 `null`。Icon handle, or `null`. */
   get icon(): IconGraphics | null {
-    return this.graphic.hasIcon ? new IconGraphics(this.graphic) : null
+    return this.graphic.hasIcon ? createIconGraphics(this.graphic) : null
   }
 
   /** 文字句柄；未配置 text 时为 `null`。Text handle, or `null`. */
   get text(): TextGraphics | null {
-    return this.graphic.hasText ? new TextGraphics(this.graphic) : null
+    return this.graphic.hasText ? createTextGraphics(this.graphic) : null
   }
 
   get rotation() {
@@ -171,7 +194,11 @@ export class SymbolGraphics {
  * Runtime handle for the icon part of a symbol.
  */
 export class IconGraphics {
-  constructor(private readonly graphic: SymbolGraphic) {}
+  static {
+    createIconGraphics = (graphic) => new IconGraphics(graphic)
+  }
+
+  private constructor(private readonly graphic: SymbolGraphic) {}
 
   get color() {
     return this.graphic.iconColorHex
@@ -204,7 +231,11 @@ export class IconGraphics {
  * Runtime handle for the text part of a symbol.
  */
 export class TextGraphics {
-  constructor(private readonly graphic: SymbolGraphic) {}
+  static {
+    createTextGraphics = (graphic) => new TextGraphics(graphic)
+  }
+
+  private constructor(private readonly graphic: SymbolGraphic) {}
 
   get text() {
     return this.graphic.textValue
@@ -223,12 +254,12 @@ export class TextGraphics {
   }
 
   /**
-   * 描边句柄；初始化未提供 outline 时为 undefined。点和文字的宽度 0 隐藏描边，正数恢复。
-   * Outline handle, or undefined when omitted at init. For points and text, width 0 hides it; a positive width restores it.
+   * 描边句柄；初始化未提供 outline 时为 `null`。点和文字的宽度 0 隐藏描边，正数恢复。
+   * Outline handle, or `null` when omitted at init. For points and text, width 0 hides it; a positive width restores it.
    */
   get outline() {
     const graphic = this.graphic
-    if (!graphic.hasTextOutline) return undefined
+    if (!graphic.hasTextOutline) return null
     return {
       /** 描边颜色。Outline color. */
       get color() { return graphic.outlineColorHex },

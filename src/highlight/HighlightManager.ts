@@ -8,6 +8,7 @@ import type {
   ViewerPickResult
 } from '../types'
 import type { HighlightSettings } from '../scene/HighlightSettings'
+import { getEntityRoot, type Entity } from '../entities/Entity'
 import {
   resolveColor as defaultResolveColor,
   type ResolveColor
@@ -146,6 +147,7 @@ export function resolveHighlightTarget(
       if (isRemovedHandle(target.target)) return null
       const resolvedObj =
         resolveTargetObject?.(target.target) ??
+        getEntityRoot(target.target as Entity) ??
         (isEntityLike(target.target) ? target.target.object3D : null)
       if (!isObject3D(resolvedObj)) return null
       return { kind: 'object', object: resolvedObj, raw: target, owner: target.target }
@@ -182,6 +184,10 @@ export function resolveHighlightTarget(
   }
   if (isModelLike(target)) {
     return { kind: 'object', object: target.raw, raw: target, owner: target }
+  }
+  const entityRoot = getEntityRoot(target as Entity)
+  if (entityRoot) {
+    return { kind: 'object', object: entityRoot, raw: target, owner: target }
   }
   if (isEntityLike(target)) {
     return { kind: 'object', object: target.object3D, raw: target, owner: target }
@@ -253,12 +259,15 @@ export interface HighlightManagerOptions {
   hideHismPickMarker?: () => void
 }
 
+export let createHighlightManager: (options: HighlightManagerOptions) => HighlightManager
+
 const highlightHost = new WeakMap<
   HighlightManager,
   {
     syncStyleFromSettings: () => void
     update: () => void
     invalidateTarget: (target: unknown) => void
+    dispose: () => void
     readonly outlineEffect: OutlineEffect | null
   }
 >()
@@ -273,6 +282,10 @@ export function updateHighlightManager(manager: HighlightManager) {
 
 export function getHighlightOutlineEffect(manager: HighlightManager) {
   return highlightHost.get(manager)?.outlineEffect ?? null
+}
+
+export function disposeHighlightManager(manager: HighlightManager) {
+  highlightHost.get(manager)?.dispose()
 }
 
 /**
@@ -292,6 +305,10 @@ export function cleanupRemovedHighlightTarget(manager: HighlightManager, target:
  * highlighters and owns `outline` / `overlay` style.
  */
 export class HighlightManager {
+  static {
+    createHighlightManager = (options) => new HighlightManager(options)
+  }
+
   private readonly outlineHighlighter: OutlineHighlighter
   private readonly selectOverlay: OverlayHighlighter
   private readonly hoverOverlay: OverlayHighlighter
@@ -300,7 +317,7 @@ export class HighlightManager {
   private selected: ResolvedHighlightTarget | null = null
   private hovered: ResolvedHighlightTarget | null = null
 
-  constructor(private readonly options: HighlightManagerOptions) {
+  private constructor(private readonly options: HighlightManagerOptions) {
     const { settings } = options
     const resolveColor = options.resolveColor ?? defaultResolveColor
     this.outlineHighlighter = new OutlineHighlighter(
@@ -346,6 +363,7 @@ export class HighlightManager {
       syncStyleFromSettings: () => self.#syncStyleFromSettings(),
       update: () => self.#update(),
       invalidateTarget: (target: unknown) => self.invalidateTarget(target),
+      dispose: () => self.#dispose(),
       get outlineEffect() {
         return self.outlineHighlighter.effect
       }
@@ -561,7 +579,7 @@ export class HighlightManager {
     }
   }
 
-  dispose() {
+  #dispose() {
     this.clear()
     this.hovered = null
     this.applyHover()

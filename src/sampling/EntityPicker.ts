@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { PickedEntity, PickEntityOptions, ScreenPosition } from '../types'
-import type { EntityManager } from '../entities/EntityManager'
-import { getEntityPickGraphics, type Entity } from '../entities/Entity'
+import { getEntityManagerRoot, type EntityManager } from '../entities/EntityManager'
+import { getEntityPickGraphics, getEntityRoot, type Entity } from '../entities/Entity'
 
 const ENTITY_KEY = 'telluxEntity'
 
@@ -46,8 +46,8 @@ export class EntityPicker {
     this.camera.updateMatrixWorld()
     this.raycaster.setFromCamera(this.coords, this.camera)
 
-    const root = this.entityManager.root
-    if (!root.visible) return []
+    const root = getEntityManagerRoot(this.entityManager)
+    if (!root || !root.visible) return []
     root.updateMatrixWorld(true)
 
     const picked = new Map<Entity, EntityPickCandidate>()
@@ -82,8 +82,9 @@ export class EntityPicker {
     const picked = new Map<Entity, EntityPickCandidate>()
     const mouse = this.screenPoint.set(position.x, position.y)
 
-    for (const entity of this.entityManager.values) {
-      if (!entity.show || !entity.object3D.visible) continue
+    for (const entity of this.entityManager.list()) {
+      const entityRoot = getEntityRoot(entity)
+      if (!entity.show || !entityRoot?.visible) continue
 
       const pointHit = this.pickPointEntity(entity, mouse, tolerance, width, height)
       this.addCandidate(picked, pointHit)

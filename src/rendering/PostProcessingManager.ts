@@ -3,8 +3,12 @@ import { BloomEffect, EffectPass, NormalPass, OutlineEffect, SMAAEffect } from '
 import { DitheringEffect, LensFlareEffect } from '@takram/three-geospatial-effects'
 import { EffectPassAdapter, type ThreeEffectPass, type ThreeRendererWithEffects } from '../effects'
 import type { Scene } from '../Scene'
+import {
+  getEffectsResolvedAntiAliasingMode,
+  type EffectsSettings
+} from '../scene/EffectsSettings'
+import { setEnvironmentCloudsActive } from '../scene/EnvironmentSettings'
 import type { HighlightSettings } from '../scene/HighlightSettings'
-import type { PostProcessSettings } from '../scene/PostProcessSettings'
 import type { PointCloudEdlAggregate } from '../tiles/PointCloudShadingController'
 import type { AtmosphereManager } from './AtmosphereManager'
 import { applyLensFlareAppearanceState } from './lensFlareAppearance'
@@ -124,7 +128,7 @@ export class PostProcessingManager {
   constructor(
     private readonly renderer: ThreeRendererWithEffects,
     private readonly scene: Scene,
-    private readonly postProcess: PostProcessSettings,
+    private readonly effects: EffectsSettings,
     private readonly highlight: HighlightSettings,
     threeScene: THREE.Scene,
     private readonly camera: THREE.PerspectiveCamera,
@@ -315,8 +319,9 @@ export class PostProcessingManager {
       }))
     }
 
-    const shouldRenderAtmosphere = this.scene.atmosphere.show
+    const shouldRenderAtmosphere = this.scene.environment.atmosphere.show
     const outlineEnabled = Boolean(this.outlineAdapter) && this.highlight.outline.enabled
+    const smaaEnabled = getEffectsResolvedAntiAliasingMode(this.effects) === 'smaa'
 
     push('scene', 'system', 'scene', true, 'linear-hdr', [])
     if (shouldRenderAtmosphere) {
@@ -330,8 +335,8 @@ export class PostProcessingManager {
         push(stage.id, 'user', 'afterScene', stage.enabled, 'linear-hdr', stage.requires)
       }
     }
-    push('bloom', 'system', 'hdrEffects', this.postProcess.bloom.enabled, 'linear-hdr')
-    push('lens-flare', 'system', 'hdrEffects', this.postProcess.lensFlare.enabled, 'linear-hdr')
+    push('bloom', 'system', 'hdrEffects', this.effects.bloom.enabled, 'linear-hdr')
+    push('lens-flare', 'system', 'hdrEffects', this.effects.lensFlare.enabled, 'linear-hdr')
     for (const stage of this.customStages) {
       if (stage.phase === 'beforeToneMapping') {
         push(stage.id, 'user', 'beforeToneMapping', stage.enabled, 'linear-hdr', stage.requires)
@@ -340,8 +345,8 @@ export class PostProcessingManager {
     if (this.outlineAdapter) {
       push('outline', 'system', 'postEffects', outlineEnabled, 'linear-hdr')
     }
-    push('smaa', 'system', 'antiAliasing', this.postProcess.smaa.enabled, 'linear-hdr')
-    push('dithering', 'system', 'dithering', this.postProcess.dithering.enabled, 'linear-hdr')
+    push('smaa', 'system', 'antiAliasing', smaaEnabled, 'linear-hdr')
+    push('dithering', 'system', 'dithering', this.effects.dithering.enabled, 'linear-hdr')
     push(
       'tone-mapping',
       'system',
@@ -379,17 +384,20 @@ export class PostProcessingManager {
     this.pointCloudEdlPass.setRadius(edl.radius)
 
     const nextEffects: ThreeEffectPass[] = []
-    const shouldRenderAtmosphere = this.scene.atmosphere.show
-    this.atmosphere.setCloudsEnabled(shouldRenderAtmosphere && this.scene.clouds.show)
+    const shouldRenderAtmosphere = this.scene.environment.atmosphere.show
+    this.atmosphere.setCloudsEnabled(shouldRenderAtmosphere && this.scene.environment.clouds.show)
     this.sceneSubmission.atmosphereEnabled = shouldRenderAtmosphere
-    this.transparentAtmosphere.postProcessLighting.value = this.scene.atmosphere.lighting.mode === 'post-process'
+    this.transparentAtmosphere.postProcessLighting.value =
+      this.scene.environment.lighting.mode === 'post-process'
     const fade = cloudAltitudeFade(currentHeight)
     this.atmosphere.applyCloudAltitudeFade(fade)
     const shouldRenderClouds =
       shouldRenderAtmosphere &&
-      this.scene.clouds.show &&
+      this.scene.environment.clouds.show &&
       shouldRenderCloudPass(currentHeight, this.cloudPassActive)
     this.cloudPassActive = shouldRenderClouds
+    setEnvironmentCloudsActive(this.scene.environment, shouldRenderClouds)
+    const smaaEnabled = getEffectsResolvedAntiAliasingMode(this.effects) === 'smaa'
     const outlineEnabled =
       Boolean(this.outlineAdapter) && this.highlight.outline.enabled
     const customKey = this.customStages
@@ -398,14 +406,14 @@ export class PostProcessingManager {
     const effectsKey = [
       shouldRenderAtmosphere,
       shouldRenderClouds,
-      this.postProcess.lensFlare.enabled,
-      this.postProcess.smaa.enabled,
-      this.postProcess.dithering.enabled,
+      this.effects.lensFlare.enabled,
+      smaaEnabled,
+      this.effects.dithering.enabled,
       outlineEnabled,
       edl.enabled,
       edl.strength,
       edl.radius,
-      this.postProcess.bloom.enabled,
+      this.effects.bloom.enabled,
       customKey
     ].join(':')
 
@@ -457,11 +465,11 @@ export class PostProcessingManager {
       }
     }
 
-    if (this.postProcess.bloom.enabled) {
+    if (this.effects.bloom.enabled) {
       nextEffects.push(this.bloomAdapter)
     }
 
-    if (this.postProcess.lensFlare.enabled) {
+    if (this.effects.lensFlare.enabled) {
       nextEffects.push(this.lensFlareAdapter)
     }
 
@@ -476,10 +484,10 @@ export class PostProcessingManager {
       // 描边在成图之后、SMAA 之前：轮廓再交给抗锯齿。
       nextEffects.push(this.outlineAdapter)
     }
-    if (this.postProcess.smaa.enabled) {
+    if (smaaEnabled) {
       nextEffects.push(this.smaaAdapter)
     }
-    if (this.postProcess.dithering.enabled) {
+    if (this.effects.dithering.enabled) {
       nextEffects.push(this.ditheringAdapter)
     }
 
@@ -611,11 +619,11 @@ export class PostProcessingManager {
   }
 
   private syncLensFlareSettings() {
-    applyLensFlareAppearanceState(this.lensFlareEffect, this.postProcess.lensFlare)
+    applyLensFlareAppearanceState(this.lensFlareEffect, this.effects.lensFlare)
   }
 
   private syncBloomSettings() {
-    applyBloomAppearanceState(this.bloomEffect, this.postProcess.bloom)
+    applyBloomAppearanceState(this.bloomEffect, this.effects.bloom)
   }
 
   /**

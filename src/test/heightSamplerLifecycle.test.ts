@@ -254,7 +254,7 @@ describe('HeightSampler lifecycle', () => {
     ] as const
 
     const perPoint = points.map((point) => sampler.sampleHeight(point))
-    expect(perPoint).toEqual([120, undefined, 0])
+    expect(perPoint).toEqual([120, null, 0])
     expect(updateMatrixWorld).toHaveBeenCalledTimes(3)
 
     updateMatrixWorld.mockClear()

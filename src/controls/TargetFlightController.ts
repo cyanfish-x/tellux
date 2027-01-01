@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { TilesRenderer } from '3d-tiles-renderer'
 import {
   abortCameraFlight,
+  bindCameraFlightDelegate,
   Camera,
   createFlightAbortError,
   getFlightAbortReason
@@ -121,12 +122,14 @@ export class TargetFlightController {
   private readonly targetCamera = new THREE.PerspectiveCamera()
   private readonly targetCartographicScratch = { lat: 0, lon: 0, height: 0, azimuth: 0, elevation: 0, roll: 0 }
   private pendingRootLoadFlight: PendingRootLoadFlight | null = null
+  private unbindCameraDelegate: (() => void) | null = null
   private isDisposed = false
 
   constructor(private readonly options: TargetFlightControllerOptions) {
     if (!controllerHandleMaps.has(this)) {
       controllerHandleMaps.set(this, new WeakMap())
     }
+    this.unbindCameraDelegate = bindCameraFlightDelegate(options.camera, this)
   }
 
   /**
@@ -280,6 +283,8 @@ export class TargetFlightController {
     if (this.isDisposed) return
 
     this.isDisposed = true
+    this.unbindCameraDelegate?.()
+    this.unbindCameraDelegate = null
     this.clearPendingRootLoadFlight()
     abortCameraFlight(
       this.options.camera,

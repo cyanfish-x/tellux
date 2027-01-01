@@ -11,17 +11,8 @@ import type {
   PickLayerV2,
   PickOptionsV2,
   PickResult,
-  ScreenPosition,
-  ViewerPickLayer,
-  ViewerPickOptions,
-  ViewerPickResult
+  ScreenPosition
 } from '../types'
-
-const DEFAULT_LAYERS: ViewerPickLayer[] = [
-  'entity',
-  'hismInstance',
-  'tilesFeature'
-]
 
 const DEFAULT_LAYERS_V2: PickLayerV2[] = [
   'entity',
@@ -66,133 +57,29 @@ export class ScenePicker {
   }
 
   /**
-   * 每层只取最近命中，再取全局最近。
+   * V2 显式拾取主入口：返回最近命中或 `null`，统一使用 `type` 判别联合且不执行额外求交。
    *
-   * Takes the nearest hit per layer, then the global nearest.
+   * V2 primary explicit pick returning the nearest hit or `null` with the
+   * unified discriminated union and zero extra raycasts.
    */
   pick(
     position: ScreenPosition,
-    pickOptions: ViewerPickOptions = {}
-  ): ViewerPickResult | null {
-    const layers = this.resolveActiveLayers(pickOptions)
-    let nearest: ViewerPickResult | null = null
-
-    if (layers.includes('entity')) {
-      const entity = this.options.entityPicker.pick(position, {
-        tolerance: pickOptions.tolerance
-      })
-      if (entity) {
-        nearest = keepNearest(nearest, {
-          type: 'entity',
-          distance: entity.distance,
-          entity
-        })
-      }
-    }
-
-    if (layers.includes('hismInstance')) {
-      const instance = this.options.hismManager.pick(position)
-      if (instance) {
-        nearest = keepNearest(nearest, {
-          type: 'hismInstance',
-          distance: instance.distance,
-          instance
-        })
-      }
-    }
-
-    if (layers.includes('tilesFeature')) {
-      const feature = this.options.tilesetFeaturePicker.pick(position)
-      if (feature) {
-        nearest = keepNearest(nearest, {
-          type: 'tilesFeature',
-          distance: feature.distance,
-          feature
-        })
-      }
-    }
-
-    if (layers.includes('object')) {
-      const root = pickOptions.root ?? this.options.getObjectRoot()
-      const object = this.options.objectPicker.pick(position, root, {
-        recursive: pickOptions.recursive
-      })
-      if (object) {
-        nearest = keepNearest(nearest, {
-          type: 'object',
-          distance: object.distance,
-          object
-        })
-      }
-    }
-
-    return nearest
+    pickOptions: PickOptionsV2 = {}
+  ): PickResult | null {
+    return this.pickV2(position, pickOptions)
   }
 
   /**
-   * 合并各层全部命中，由近到远。
+   * V2 显式全量拾取主入口：按距离从近到远返回并去重，未命中返回 `[]`。
    *
-   * Merges all hits from each layer, nearest first.
+   * V2 primary explicit pickAll returning deduplicated hits sorted
+   * nearest-first, or `[]` on miss.
    */
   pickAll(
     position: ScreenPosition,
-    pickOptions: ViewerPickOptions = {}
-  ): ViewerPickResult[] {
-    const layers = this.resolveActiveLayers(pickOptions)
-    const hits: ViewerPickResult[] = []
-
-    if (layers.includes('entity')) {
-      const entities = this.options.entityPicker.pickEntities(position, {
-        tolerance: pickOptions.tolerance
-      })
-      for (const entity of entities) {
-        hits.push({
-          type: 'entity',
-          distance: entity.distance,
-          entity
-        })
-      }
-    }
-
-    if (layers.includes('hismInstance')) {
-      const instances = this.options.hismManager.pickAll(position)
-      for (const instance of instances) {
-        hits.push({
-          type: 'hismInstance',
-          distance: instance.distance,
-          instance
-        })
-      }
-    }
-
-    if (layers.includes('tilesFeature')) {
-      const features = this.options.tilesetFeaturePicker.pickAll(position)
-      for (const feature of features) {
-        hits.push({
-          type: 'tilesFeature',
-          distance: feature.distance,
-          feature
-        })
-      }
-    }
-
-    if (layers.includes('object')) {
-      const root = pickOptions.root ?? this.options.getObjectRoot()
-      const objects = this.options.objectPicker.pickObjects(position, root, {
-        recursive: pickOptions.recursive
-      })
-      for (const object of objects) {
-        hits.push({
-          type: 'object',
-          distance: object.distance,
-          object
-        })
-      }
-    }
-
-    hits.sort((a, b) => a.distance - b.distance)
-    if (pickOptions.limit === undefined) return hits
-    return hits.slice(0, Math.max(0, Math.floor(pickOptions.limit)))
+    pickOptions: PickOptionsV2 = {}
+  ): PickResult[] {
+    return this.pickAllV2(position, pickOptions)
   }
 
   /**
@@ -405,17 +292,6 @@ export class ScenePicker {
     return hits.slice(0, Math.max(0, Math.floor(pickOptions.limit)))
   }
 
-  private resolveActiveLayers(options: ViewerPickOptions): ViewerPickLayer[] {
-    const layers = resolveLayers(options)
-    if (
-      layers.includes('hismInstance') &&
-      this.options.hismManager.list().length === 0
-    ) {
-      return layers.filter((layer) => layer !== 'hismInstance')
-    }
-    return layers
-  }
-
   private resolveActiveLayersV2(options: PickOptionsV2): PickLayerV2[] {
     const layers = resolveLayersV2(options)
     if (
@@ -537,24 +413,6 @@ export class ScenePicker {
   }
 }
 
-function resolveLayers(options: ViewerPickOptions): ViewerPickLayer[] {
-  if (options.root !== undefined && options.layers && options.layers.length > 0) {
-    const conflicting = options.layers.filter((layer) => layer !== 'object')
-    if (conflicting.length > 0) {
-      throw new Error(
-        `Invalid pick options: 'root' cannot be combined with non-'object' layers (${conflicting.join(', ')}).`
-      )
-    }
-  }
-  if (options.layers && options.layers.length > 0) {
-    return options.layers
-  }
-  if (options.root) {
-    return ['object']
-  }
-  return DEFAULT_LAYERS
-}
-
 function resolveLayersV2(options: PickOptionsV2): PickLayerV2[] {
   if (options.root !== undefined && options.layers && options.layers.length > 0) {
     const conflicting = options.layers.filter((layer) => layer !== 'object')
@@ -571,14 +429,6 @@ function resolveLayersV2(options: PickOptionsV2): PickLayerV2[] {
     return ['object']
   }
   return DEFAULT_LAYERS_V2
-}
-
-function keepNearest(
-  current: ViewerPickResult | null,
-  next: ViewerPickResult
-): ViewerPickResult {
-  if (!current || next.distance < current.distance) return next
-  return current
 }
 
 function keepNearestV2(

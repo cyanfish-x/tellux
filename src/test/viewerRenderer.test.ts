@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 
-import { EntityManager, syncEntityManagerResolution } from '../entities/EntityManager'
+import { createEntityManager, disposeEntityManager, syncEntityManagerResolution } from '../entities/EntityManager'
 import { getEntityPickGraphics } from '../entities/Entity'
 import { createViewerRenderer } from '../rendering/ViewerRenderer'
 
@@ -27,7 +27,7 @@ describe('ViewerRenderer.resolutionScale', () => {
   })
 
   it('pushes the new pixel ratio into entity syncResolution', () => {
-    const manager = new EntityManager({
+    const manager = createEntityManager({
       scene: new THREE.Scene(),
       toVector3: (_input, target) => target.set(0, 0, 0),
       ellipsoid: () => ({
@@ -58,6 +58,6 @@ describe('ViewerRenderer.resolutionScale', () => {
     syncEntityManagerResolution(manager, 800, 600, 1.5)
 
     expect(syncResolution).toHaveBeenCalledWith(800, 600)
-    manager.dispose()
+    disposeEntityManager(manager)
   })
 })

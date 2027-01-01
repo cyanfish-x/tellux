@@ -26,17 +26,59 @@ export interface HismManagerOptions {
   showPickMarker?: boolean
 }
 
+export let createHismManager: (options: HismManagerOptions) => HismManager
+
+const hismManagerInternal = new WeakMap<
+  HismManager,
+  {
+    readonly rtcUniforms: RTCAutoUniforms
+    resolveInstanceParts: (
+      pick: HismPickResult
+    ) => Array<{ mesh: THREE.InstancedMesh; instanceId: number }> | null
+    hidePickMarker: () => void
+    update: (deltaTime: number) => void
+    dispose: () => void
+  }
+>()
+
+export function getHismRtcUniforms(manager: HismManager): RTCAutoUniforms | undefined {
+  return hismManagerInternal.get(manager)?.rtcUniforms
+}
+
+export function resolveHismInstanceParts(
+  manager: HismManager,
+  pick: HismPickResult
+): Array<{ mesh: THREE.InstancedMesh; instanceId: number }> | null {
+  return hismManagerInternal.get(manager)?.resolveInstanceParts(pick) ?? null
+}
+
+export function hideHismPickMarker(manager: HismManager): void {
+  hismManagerInternal.get(manager)?.hidePickMarker()
+}
+
+export function updateHismManager(manager: HismManager, deltaTime: number): void {
+  hismManagerInternal.get(manager)?.update(deltaTime)
+}
+
+export function disposeHismManager(manager: HismManager): void {
+  hismManagerInternal.get(manager)?.dispose()
+}
+
 export class HismManager implements Iterable<HismLayer> {
+  static {
+    createHismManager = (options) => new HismManager(options)
+  }
+
   private readonly layers = new Map<string, HismLayerImpl>()
-  readonly rtcUniforms: RTCAutoUniforms
+  readonly #rtcUniforms: RTCAutoUniforms
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointer = new THREE.Vector2()
   private pickMarker: HismPickMarker | null
   private pickMarkerEnabled: boolean
   private nextLayerId = 0
 
-  constructor(private readonly options: HismManagerOptions) {
-    this.rtcUniforms = new RTCAutoUniforms(
+  private constructor(private readonly options: HismManagerOptions) {
+    this.#rtcUniforms = new RTCAutoUniforms(
       options.camera as THREE.PerspectiveCamera
     )
     this.pickMarkerEnabled = options.showPickMarker !== false
@@ -44,6 +86,16 @@ export class HismManager implements Iterable<HismLayer> {
     if (this.pickMarkerEnabled) {
       this.ensurePickMarker()
     }
+    const self = this
+    hismManagerInternal.set(this, {
+      get rtcUniforms() {
+        return self.#rtcUniforms
+      },
+      resolveInstanceParts: (pick) => self.#resolveInstanceParts(pick),
+      hidePickMarker: () => self.#hidePickMarker(),
+      update: (deltaTime) => self.#update(deltaTime),
+      dispose: () => self.#dispose()
+    })
   }
 
   /** 当前 HISM 图层数量（含加载中与失败留存项）。Current number of HISM layers (including loading and failed entries). */
@@ -86,7 +138,7 @@ export class HismManager implements Iterable<HismLayer> {
     const layer = new HismLayerImpl({
       ...options,
       id,
-      rtcUniforms: this.rtcUniforms,
+      rtcUniforms: this.#rtcUniforms,
       applyInstanceMatrix: this.options.applyInstanceMatrix,
       onRemove: (removedLayer) => {
         if (this.layers.get(removedLayer.id) === removedLayer) {
@@ -183,7 +235,7 @@ export class HismManager implements Iterable<HismLayer> {
    *
    * Resolves all mesh parts for the picked instance at the active LOD.
    */
-  resolveInstanceParts(
+  #resolveInstanceParts(
     pick: HismPickResult
   ): Array<{ mesh: THREE.InstancedMesh; instanceId: number }> | null {
     const layer = this.layers.get(pick.layerId)
@@ -192,7 +244,7 @@ export class HismManager implements Iterable<HismLayer> {
   }
 
   /** 隐藏拾取标记。Hides the pick marker. */
-  hidePickMarker() {
+  #hidePickMarker() {
     this.pickMarker?.hide()
   }
 
@@ -205,14 +257,14 @@ export class HismManager implements Iterable<HismLayer> {
     return collectHismRuntimeStats(this.layers.values())
   }
 
-  update(deltaTime: number) {
+  #update(deltaTime: number) {
     this.pickMarker?.update(deltaTime)
     for (const layer of this.layers.values()) {
       layer.update(deltaTime, this.options.camera)
     }
   }
 
-  dispose() {
+  #dispose() {
     this.pickMarker?.dispose()
     Array.from(this.layers.values()).forEach((layer) => {
       layer.remove()

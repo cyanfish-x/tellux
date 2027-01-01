@@ -1,4 +1,14 @@
-export { HighlightManager, resolveHighlightTarget } from './HighlightManager'
+export {
+  HighlightManager,
+  cleanupRemovedHighlightTarget,
+  createHighlightManager,
+  disposeHighlightManager,
+  getHighlightOutlineEffect,
+  resolveHighlightTarget,
+  syncHighlightStyleFromSettings,
+  updateHighlightManager,
+  type HighlightManagerOptions
+} from './HighlightManager'
 export { OutlineHighlighter } from './OutlineHighlighter'
 export {
   OverlayHighlighter,

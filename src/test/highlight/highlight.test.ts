@@ -6,7 +6,8 @@ import {
   OverlayHighlighter
 } from '../../highlight/OverlayHighlighter'
 import {
-  HighlightManager,
+  createHighlightManager,
+  disposeHighlightManager,
   getHighlightOutlineEffect,
   resolveHighlightTarget
 } from '../../highlight/HighlightManager'
@@ -172,7 +173,7 @@ describe('HighlightManager routing', () => {
     const scene = new THREE.Scene()
     const camera = new THREE.PerspectiveCamera()
     const settings = new HighlightSettings(createResolvedHighlight(), () => {})
-    const manager = new HighlightManager({
+    const manager = createHighlightManager({
       scene,
       camera,
       settings,
@@ -207,7 +208,7 @@ describe('HighlightManager routing', () => {
 
     manager.clear()
     expect(scene.children.length).toBe(0)
-    manager.dispose()
+    disposeHighlightManager(manager)
   })
 
   it('routes HismPickResult to outline via invisible proxy meshes', () => {
@@ -245,7 +246,7 @@ describe('HighlightManager routing', () => {
     }
 
     let hideCount = 0
-    const manager = new HighlightManager({
+    const manager = createHighlightManager({
       scene,
       camera,
       settings,
@@ -277,6 +278,6 @@ describe('HighlightManager routing', () => {
     manager.clear()
     expect(getHighlightOutlineEffect(manager)?.selection.size).toBe(0)
     expect(manager.get()).toBeNull()
-    manager.dispose()
+    disposeHighlightManager(manager)
   })
 })

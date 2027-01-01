@@ -83,11 +83,11 @@ describe('QuantizedMeshTerrainSampler cache lifecycle', () => {
       status: 200,
       headers: { 'Content-Type': 'application/json' }
     }))
-    await expect(Promise.all([first, second])).resolves.toEqual([[undefined], [undefined]])
+    await expect(Promise.all([first, second])).resolves.toEqual([[null], [null]])
 
     sampler.clear()
     await expect(sampler.sampleMostDetailed(terrain, [[0, 0]])).rejects.toThrow('temporary failure')
-    await expect(sampler.sampleMostDetailed(terrain, [[0, 0]])).resolves.toEqual([undefined])
+    await expect(sampler.sampleMostDetailed(terrain, [[0, 0]])).resolves.toEqual([null])
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 

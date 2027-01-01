@@ -1,10 +1,32 @@
 import * as THREE from 'three'
-import type { EntityOptions, LonLatHeightLike } from '../types'
-import { Entity, getEntityPickGraphics } from './Entity'
+import type { EntityOptions, EntityTransparencyMode, LonLatHeightLike } from '../types'
+import {
+  createEntity,
+  Entity,
+  getEntityPickGraphics,
+  getEntityRoot,
+  refreshEntityColors,
+  updateEntity
+} from './Entity'
 import type { EllipsoidLike, GroundClampContext } from './groundClamp'
 import { resolveColor, type ResolveColor } from './invertToneMapping'
 import type { FontRegistry } from './GlyphAtlas'
 import type { SymbolIconCache } from './SymbolGraphic'
+
+/**
+ * 实体透明渲染控制句柄，与 `scene.entities.transparency` 同构。
+ *
+ * Runtime entity transparency controls, isomorphic with
+ * `scene.entities.transparency`.
+ */
+export interface EntityTransparencyControl {
+  /**
+   * 实体透明渲染模式。
+   *
+   * Entity transparency rendering mode.
+   */
+  mode: EntityTransparencyMode
+}
 
 export interface EntityManagerOptions {
   scene: THREE.Scene
@@ -23,6 +45,29 @@ export interface EntityManagerOptions {
   resolveColor?: ResolveColor
   fontRegistry?: FontRegistry
   iconCache?: SymbolIconCache
+  /** 初始透明渲染模式，默认 `'auto'`。Initial transparency rendering mode, defaults to `'auto'`. */
+  transparencyMode?: EntityTransparencyMode
+  /** 透明渲染模式变更回调。Callback invoked when transparency mode changes. */
+  onTransparencyModeChange?: (mode: EntityTransparencyMode) => void
+  /** 可选外部共享的透明设置对象（与 `scene.entities.transparency` 共享同一状态）。Optional shared transparency control state. */
+  transparency?: EntityTransparencyControl
+}
+
+export let createEntityManager: (options: EntityManagerOptions) => EntityManager
+
+const entityManagerInternal = new WeakMap<
+  EntityManager,
+  {
+    readonly root: THREE.Group
+    syncResolution: (width: number, height: number, pixelRatio: number) => void
+    update: (deltaTime: number) => void
+    refreshColors: () => void
+    dispose: () => void
+  }
+>()
+
+export function getEntityManagerRoot(manager: EntityManager): THREE.Group | undefined {
+  return entityManagerInternal.get(manager)?.root
 }
 
 export function syncEntityManagerResolution(
@@ -31,48 +76,82 @@ export function syncEntityManagerResolution(
   height: number,
   pixelRatio: number
 ) {
-  entityManagerResolution.get(manager)?.(width, height, pixelRatio)
+  entityManagerInternal.get(manager)?.syncResolution(width, height, pixelRatio)
 }
 
-const entityManagerResolution = new WeakMap<
-  EntityManager,
-  (width: number, height: number, pixelRatio: number) => void
->()
+export function updateEntityManager(manager: EntityManager, deltaTime: number): void {
+  entityManagerInternal.get(manager)?.update(deltaTime)
+}
+
+export function refreshEntityManagerColors(manager: EntityManager): void {
+  entityManagerInternal.get(manager)?.refreshColors()
+}
+
+export function disposeEntityManager(manager: EntityManager): void {
+  entityManagerInternal.get(manager)?.dispose()
+}
 
 /**
- * 实体集合管理器。提供 `viewer.entities` 上的增删查改接口，并维护一个
+ * 实体集合管理器。提供 `scene.entities` 上的增删查改接口，并维护一个
  * 挂在场景根节点下的 `THREE.Group` 容器。
  *
  * Entity collection manager. Provides the add/remove/query API exposed on
- * `viewer.entities` and owns a `THREE.Group` container attached under the
+ * `scene.entities` and owns a `THREE.Group` container attached under the
  * scene root.
  */
 export class EntityManager implements Iterable<Entity> {
+  static {
+    createEntityManager = (options) => new EntityManager(options)
+  }
+
+  /**
+   * 实体透明渲染设置，与初始化选项 `scene.entities.transparency` 同构。
+   *
+   * Entity transparency settings, isomorphic with `scene.entities.transparency`.
+   */
+  readonly transparency: EntityTransparencyControl
+
   private readonly entities = new Map<string, Entity>()
   private readonly entitiesRoot = new THREE.Group()
   private nextEntityId = 0
   private lastWidth = 0
   private lastHeight = 0
   private lastPixelRatio = 1
+  private transparencyMode: EntityTransparencyMode
 
-  constructor(private readonly options: EntityManagerOptions) {
+  private constructor(private readonly options: EntityManagerOptions) {
+    this.transparencyMode = options.transparency?.mode ?? options.transparencyMode ?? 'auto'
+    const self = this
+    this.transparency = options.transparency ?? {
+      get mode() {
+        return self.transparencyMode
+      },
+      set mode(value: EntityTransparencyMode) {
+        if (self.transparencyMode === value) return
+        self.transparencyMode = value
+        self.options.onTransparencyModeChange?.(value)
+      }
+    }
     this.entitiesRoot.name = 'tellux-entities'
     this.options.scene.add(this.entitiesRoot)
-    entityManagerResolution.set(this, (width, height, pixelRatio) => {
-      this.lastWidth = width
-      this.lastHeight = height
-      this.lastPixelRatio = pixelRatio
-      this.entities.forEach((entity) => {
-        const graphics = getEntityPickGraphics(entity)
-        graphics?.polyline?.syncResolution(width, height)
-        graphics?.symbol?.syncResolution(width, height, pixelRatio)
-      })
+    entityManagerInternal.set(this, {
+      get root() {
+        return self.entitiesRoot
+      },
+      syncResolution: (width, height, pixelRatio) => {
+        self.lastWidth = width
+        self.lastHeight = height
+        self.lastPixelRatio = pixelRatio
+        self.entities.forEach((entity) => {
+          const graphics = getEntityPickGraphics(entity)
+          graphics?.polyline?.syncResolution(width, height)
+          graphics?.symbol?.syncResolution(width, height, pixelRatio)
+        })
+      },
+      update: (deltaTime) => self.#update(deltaTime),
+      refreshColors: () => self.#refreshColors(),
+      dispose: () => self.#dispose()
     })
-  }
-
-  /** 实体根节点；供 EntityPicker 拾取。Entities root node, used by EntityPicker. */
-  get root() {
-    return this.entitiesRoot
   }
 
   /** 当前实体数量。Current number of entities. */
@@ -87,7 +166,7 @@ export class EntityManager implements Iterable<Entity> {
       throw new Error(`Viewer: entity "${id}" already exists.`)
     }
 
-    const entity = new Entity(id, options, {
+    const entity = createEntity(id, options, {
       toVector3: this.options.toVector3,
       removeEntity: (target) => this.removeEntity(target),
       ellipsoid: this.options.ellipsoid,
@@ -98,7 +177,10 @@ export class EntityManager implements Iterable<Entity> {
       iconCache: this.options.iconCache
     })
     this.entities.set(id, entity)
-    this.entitiesRoot.add(entity.object3D)
+    const root = getEntityRoot(entity)
+    if (root) {
+      this.entitiesRoot.add(root)
+    }
     // 把当前分辨率 / 像素比推给新实体，确保 add 后无需等 resize 即正确渲染。
     // Push current resolution / pixel ratio so the new entity renders correctly
     // without waiting for a resize.
@@ -148,48 +230,21 @@ export class EntityManager implements Iterable<Entity> {
     return this.list()[Symbol.iterator]()
   }
 
-  /**
-   * 按 id 获取实体；不存在时返回 `undefined`（兼容别名，推荐使用 {@link get}）。
-   *
-   * Legacy alias for {@link get} returning `undefined` when absent.
-   */
-  getById(id: string): Entity | undefined {
-    return this.entities.get(id)
-  }
-
-  /**
-   * 判断集合是否包含指定 id 的实体（兼容别名，推荐使用 {@link has}）。
-   *
-   * Legacy alias for {@link has}.
-   */
-  contains(id: string): boolean {
-    return this.entities.has(id)
-  }
-
-  /**
-   * 当前实体列表快照（兼容别名，推荐使用 {@link list}）。
-   *
-   * Legacy alias for {@link list}.
-   */
-  get values(): readonly Entity[] {
-    return Array.from(this.entities.values())
-  }
-
   /** 移除集合内全部实体。Removes all entities from the collection. */
   removeAll(): void {
     Array.from(this.entities.values()).forEach((entity) => entity.remove())
   }
 
-  update(deltaTime: number) {
-    this.entities.forEach((entity) => entity.update(deltaTime))
+  #update(deltaTime: number) {
+    this.entities.forEach((entity) => updateEntity(entity, deltaTime))
   }
 
   /** 重新解析已有实体颜色。Re-resolves colors for existing entities. */
-  refreshColors() {
-    this.entities.forEach((entity) => entity.refreshColors())
+  #refreshColors() {
+    this.entities.forEach((entity) => refreshEntityColors(entity))
   }
 
-  dispose() {
+  #dispose() {
     Array.from(this.entities.values()).forEach((entity) => entity.remove())
     this.entities.clear()
     this.options.scene.remove(this.entitiesRoot)
@@ -198,7 +253,10 @@ export class EntityManager implements Iterable<Entity> {
   private removeEntity(entity: Entity) {
     if (this.entities.get(entity.id) !== entity) return
     this.entities.delete(entity.id)
-    this.entitiesRoot.remove(entity.object3D)
+    const root = getEntityRoot(entity)
+    if (root) {
+      this.entitiesRoot.remove(root)
+    }
   }
 
   private createEntityId(): string {

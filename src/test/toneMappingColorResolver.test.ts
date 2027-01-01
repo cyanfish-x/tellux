@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 
-import { EntityManager, type EntityManagerOptions } from '../entities/EntityManager'
+import { createEntityManager, refreshEntityManagerColors, type EntityManagerOptions } from '../entities/EntityManager'
+import { getEntityRoot } from '../entities/Entity'
 import type { GroundClampContext } from '../entities/groundClamp'
 import { ToneMappingColorResolver } from '../entities/invertToneMapping'
 import { OverlayHighlighter } from '../highlight/OverlayHighlighter'
@@ -31,12 +32,12 @@ afterAll(() => {
   vi.unstubAllGlobals()
 })
 
-function createEntityManager(
+function createEntityManagerFixture(
   scene: THREE.Scene,
   colorResolver: ToneMappingColorResolver,
   groundClamp: GroundClampContext | null = null
 ) {
-  return new EntityManager({
+  return createEntityManager({
     scene,
     toVector3: (input, target) => {
       const point = readLonLatHeight(input)
@@ -158,8 +159,8 @@ describe('ToneMappingColorResolver Viewer isolation', () => {
       toneMapping: THREE.AgXToneMapping,
       exposure: 8
     })
-    const firstManager = createEntityManager(new THREE.Scene(), firstResolver)
-    const secondManager = createEntityManager(new THREE.Scene(), secondResolver)
+    const firstManager = createEntityManagerFixture(new THREE.Scene(), firstResolver)
+    const secondManager = createEntityManagerFixture(new THREE.Scene(), secondResolver)
     const firstEntity = firstManager.add({
       position: [0, 0, 0],
       point: {
@@ -192,17 +193,17 @@ describe('ToneMappingColorResolver Viewer isolation', () => {
         outline: { color: '#f472b6' }
       }
     })
-    const firstBefore = collectMaterialColors(firstEntity.object3D)
-    const secondBefore = collectMaterialColors(secondEntity.object3D)
+    const firstBefore = collectMaterialColors(getEntityRoot(firstEntity)!)
+    const secondBefore = collectMaterialColors(getEntityRoot(secondEntity)!)
 
     firstResolver.setState({
       toneMapping: THREE.AgXToneMapping,
       exposure: 4
     })
-    firstManager.refreshColors()
+    refreshEntityManagerColors(firstManager)
 
-    const firstAfter = collectMaterialColors(firstEntity.object3D)
-    const secondAfter = collectMaterialColors(secondEntity.object3D)
+    const firstAfter = collectMaterialColors(getEntityRoot(firstEntity)!)
+    const secondAfter = collectMaterialColors(getEntityRoot(secondEntity)!)
     expect(firstAfter).toHaveLength(firstBefore.length)
     firstAfter.forEach((color, index) => {
       expect(color).not.toEqual(firstBefore[index])
@@ -216,7 +217,7 @@ describe('ToneMappingColorResolver Viewer isolation', () => {
       exposure: 2
     })
     const groundClamp = createGroundClampContext()
-    const manager = createEntityManager(new THREE.Scene(), resolver, groundClamp)
+    const manager = createEntityManagerFixture(new THREE.Scene(), resolver, groundClamp)
     manager.add({
       polyline: {
         positions: [[0, 0, 0], [0.01, 0.01, 0]],
@@ -235,7 +236,7 @@ describe('ToneMappingColorResolver Viewer isolation', () => {
       toneMapping: THREE.AgXToneMapping,
       exposure: 4
     })
-    manager.refreshColors()
+    refreshEntityManagerColors(manager)
 
     const after = collectUniformColors(groundClamp.root)
     expect(after).toHaveLength(2)

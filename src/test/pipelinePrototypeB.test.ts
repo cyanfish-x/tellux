@@ -154,16 +154,18 @@ function createMockWebGLHarness(options: {
     effectAdapters: [],
     renderer,
     scene: {
-      atmosphere: {
-        show: options.atmosphereShow ?? true,
-        lighting: { mode: 'post-process' }
-      },
-      clouds: { show: false }
+      environment: {
+        atmosphere: {
+          show: options.atmosphereShow ?? true
+        },
+        lighting: { mode: 'post-process' },
+        clouds: { show: false }
+      }
     },
-    postProcess: {
+    effects: {
       bloom: { enabled: options.bloomEnabled ?? true },
       lensFlare: { enabled: options.lensFlareEnabled ?? false },
-      smaa: { enabled: options.smaaEnabled ?? true },
+      antiAliasing: { mode: (options.smaaEnabled ?? true) ? 'smaa' : 'none' },
       dithering: { enabled: options.ditheringEnabled ?? false }
     },
     highlight: {

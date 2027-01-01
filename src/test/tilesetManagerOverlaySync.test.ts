@@ -4,7 +4,7 @@ import type { TilesRenderer } from '3d-tiles-renderer'
 import type { ImageOverlay } from '3d-tiles-renderer/plugins'
 import { describe, expect, it, vi } from 'vitest'
 
-import { ImageryLayer, LayerManager } from '../LayerManager'
+import { createImageryLayer, createLayerManager } from '../LayerManager'
 import type { TelluxRenderer } from '../rendering/RendererAdapter'
 import { ImageryOverlayFactory } from '../tiles/ImageryOverlayFactory'
 import { TilesetManager } from '../tiles/TilesetManager'
@@ -43,7 +43,7 @@ function createTilesetManagerHarness(options: {
     sceneTilesetMaterialMode: 'standard'
   })
 
-  const overlays = new LayerManager([], (layers, change) => {
+  const overlays = createLayerManager([], (layers, change) => {
     if (change.type === 'structure') {
       tilesetManager.setImageryLayers(layers)
     } else if (change.type === 'order') {
@@ -197,14 +197,14 @@ describe('TilesetManager incremental imagery overlay sync', () => {
     }
 
     try {
-      const base = new ImageryLayer({
+      const base = createImageryLayer({
         id: 'base',
         source: {
           type: 'xyz',
           url: 'https://example.test/base/{z}/{y}/{x}.jpg'
         }
       }, noopOwner)
-      const dynamicV1 = new ImageryLayer({
+      const dynamicV1 = createImageryLayer({
         id: 'dynamic',
         style: { opacity: 0.4 },
         source: {
@@ -212,7 +212,7 @@ describe('TilesetManager incremental imagery overlay sync', () => {
           url: 'https://example.test/v1/{z}/{y}/{x}.png'
         }
       }, noopOwner)
-      const dynamicV2 = new ImageryLayer({
+      const dynamicV2 = createImageryLayer({
         id: 'dynamic',
         style: { opacity: 0.9 },
         source: {

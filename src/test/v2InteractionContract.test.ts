@@ -3,7 +3,7 @@ import { WGS84_ELLIPSOID } from '3d-tiles-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
-  Camera,
+  createCamera,
   registerAllowUndergroundListener,
   registerCameraViewportProvider,
   type CameraEllipsoid
@@ -17,8 +17,9 @@ import { TelluxGlobeControls } from '../controls/TelluxGlobeControls'
 import { ViewerInteractionManager } from '../controls/ViewerInteractionManager'
 import {
   cleanupRemovedHighlightTarget,
+  createHighlightManager,
+  disposeHighlightManager,
   getHighlightOutlineEffect,
-  HighlightManager,
   updateHighlightManager
 } from '../highlight/HighlightManager'
 import { HighlightSettings } from '../scene/HighlightSettings'
@@ -273,7 +274,7 @@ describe('P6 V2 interaction contract', () => {
   describe('Camera view & allowUnderground listener isolation', () => {
     it('supports isomorphic getView/setView alongside legacy getState', () => {
       const ellipsoid = createSphericalEllipsoid()
-      const camera = new Camera(new THREE.PerspectiveCamera(), () => ellipsoid)
+      const camera = createCamera(new THREE.PerspectiveCamera(), () => ellipsoid)
 
       camera.setView({
         position: [116.391, 39.907, 2000],
@@ -296,7 +297,7 @@ describe('P6 V2 interaction contract', () => {
     })
 
     it('notifies WeakMap-registered allowUnderground listeners and supports idempotent unsubscribe', () => {
-      const camera = new Camera(new THREE.PerspectiveCamera())
+      const camera = createCamera(new THREE.PerspectiveCamera())
       const listener = vi.fn()
       const stop = registerAllowUndergroundListener(camera, listener)
 
@@ -316,7 +317,7 @@ describe('P6 V2 interaction contract', () => {
     it('resolves true on arrival and false on cancel/overwrite/setView', async () => {
       const raf = createManualRaf()
       const ellipsoid = createSphericalEllipsoid()
-      const camera = new Camera(new THREE.PerspectiveCamera(), () => ellipsoid)
+      const camera = createCamera(new THREE.PerspectiveCamera(), () => ellipsoid)
       const controller = new TargetFlightController({
         camera,
         tilesets: { tileset: { ellipsoid } } as never
@@ -369,7 +370,7 @@ describe('P6 V2 interaction contract', () => {
       vi.spyOn(performance, 'now').mockImplementation(() => now)
 
       const ellipsoid = createSphericalEllipsoid()
-      const camera = new Camera(new THREE.PerspectiveCamera(), () => ellipsoid)
+      const camera = createCamera(new THREE.PerspectiveCamera(), () => ellipsoid)
       const controller = new TargetFlightController({
         camera,
         tilesets: { tileset: { ellipsoid } } as never
@@ -408,8 +409,8 @@ describe('P6 V2 interaction contract', () => {
     it('discriminates registered handles from camera views and rejects removed, cross-instance, unready, and empty anchors', async () => {
       const raf = createManualRaf()
       const ellipsoid = createSphericalEllipsoid()
-      const cameraA = new Camera(new THREE.PerspectiveCamera(), () => ellipsoid)
-      const cameraB = new Camera(new THREE.PerspectiveCamera(), () => ellipsoid)
+      const cameraA = createCamera(new THREE.PerspectiveCamera(), () => ellipsoid)
+      const cameraB = createCamera(new THREE.PerspectiveCamera(), () => ellipsoid)
       const controllerA = new TargetFlightController({
         camera: cameraA,
         tilesets: { tileset: { ellipsoid } } as never
@@ -766,7 +767,7 @@ describe('P6 V2 interaction contract', () => {
       persp.updateProjectionMatrix()
       persp.updateMatrixWorld(true)
 
-      const camera = new Camera(persp)
+      const camera = createCamera(persp)
       // No viewport registered -> null
       expect(camera.worldToScreen(new THREE.Vector3(0, 0, 0))).toBeNull()
 
@@ -867,7 +868,7 @@ describe('P6 V2 interaction contract', () => {
       const scene = new THREE.Scene()
       const camera = new THREE.PerspectiveCamera()
       const settings = createHighlightSettings()
-      const manager = new HighlightManager({
+      const manager = createHighlightManager({
         scene,
         camera,
         settings,
@@ -926,14 +927,14 @@ describe('P6 V2 interaction contract', () => {
       manager.set(null)
       expect(manager.get()).toBeNull()
 
-      manager.dispose()
+      disposeHighlightManager(manager)
     })
 
     it('rejects outline targets on non-outline backend (WebGPU) without clearing existing overlay selection', () => {
       const scene = new THREE.Scene()
       const camera = new THREE.PerspectiveCamera()
       const settings = createHighlightSettings()
-      const manager = new HighlightManager({
+      const manager = createHighlightManager({
         scene,
         camera,
         settings,
@@ -953,7 +954,7 @@ describe('P6 V2 interaction contract', () => {
       expect(manager.get()).toBe(feature)
       expect(scene.children.length).toBe(1)
 
-      manager.dispose()
+      disposeHighlightManager(manager)
     })
   })
 })

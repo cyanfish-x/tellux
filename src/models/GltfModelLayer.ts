@@ -7,12 +7,24 @@ import { setObjectLocalLighting } from '../rendering/localLighting'
 import { resolveGltfModelLighting, shouldPreserveGltfModelMaterial } from './resolveGltfModelLighting'
 import { disposeObject } from './disposeObject'
 
+/**
+ * glTF 资产固有前向（`+Z`）相对 D2 地理局部框架（`+X` 东、`+Y` 上、`-Z` 北）的偏航修正角（绕 `+Y` 旋转 π）。
+ * 隔离在 `root` 下的中间节点上，使 `model.root` 与 Anchor 零姿态和 `coordinates.getLocalToWorldMatrix` 严格一致。
+ *
+ * Yaw correction (π around `+Y`) mapping glTF's intrinsic `+Z` forward onto the
+ * D2 geographic frame's `-Z` North axis. Applied on an internal pivot under
+ * `root` so `model.root` strictly matches Anchor zero attitude and
+ * `coordinates.getLocalToWorldMatrix`.
+ */
+export const GLTF_FORWARD_CORRECTION_Y = Math.PI
+
 export type ModelMaterialMode = RenderMaterialMode
 
 export class GltfModelLayer implements ModelLayer {
   readonly root = new THREE.Group()
   readonly animations: THREE.AnimationClip[] = []
   readonly ready: Promise<ModelLayer>
+  private readonly forwardOffset = new THREE.Group()
   private readonly loadable = new LoadableController<ModelLayer>()
   private currentModel: THREE.Object3D | null = null
   private currentMixer: THREE.AnimationMixer | null = null
@@ -31,6 +43,9 @@ export class GltfModelLayer implements ModelLayer {
     private readonly onError?: (layer: GltfModelLayer, error: Error) => void
   ) {
     this.root.name = id
+    this.forwardOffset.name = `${id}-gltf-forward`
+    this.forwardOffset.rotation.y = GLTF_FORWARD_CORRECTION_Y
+    this.root.add(this.forwardOffset)
     this.currentShow = options.show ?? true
     this.root.visible = this.currentShow
     this.root.matrixAutoUpdate = false
@@ -82,7 +97,7 @@ export class GltfModelLayer implements ModelLayer {
       this.applyModelTransform(model)
       this.applyMaterialMode(model)
       setObjectLocalLighting(model, this.lighting === 'local')
-      this.root.add(model)
+      this.forwardOffset.add(model)
       this.currentModel = model
       this.animations.splice(0, this.animations.length, ...gltf.animations)
 

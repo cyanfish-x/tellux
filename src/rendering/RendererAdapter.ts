@@ -9,6 +9,9 @@ export type TelluxRenderer = TelluxWebGLRenderer | TelluxWebGPURenderer
 
 export interface TelluxRendererAdapter {
   readonly type: ViewerRendererType
+  readonly transparent: boolean
+  readonly antialias: boolean
+  readonly samples: number
   readonly renderer: TelluxRenderer
   readonly supportsWebGLEffects: boolean
   readonly ready: Promise<void>
@@ -27,7 +30,7 @@ export interface TelluxRendererAdapter {
 
 export function createRendererAdapter(options: ViewerOptions): TelluxRendererAdapter {
   const rendererOptions = options.renderer
-  const type = rendererOptions?.type ?? 'webgl'
+  const type = rendererOptions?.backend ?? rendererOptions?.type ?? 'webgl'
   return type === 'webgpu'
     ? new WebGPURendererAdapter(options)
     : new WebGLRendererAdapter(options)
@@ -49,13 +52,18 @@ export function applyWebGLSceneBufferClearAlpha(renderer: THREE.WebGLRenderer) {
 
 class WebGLRendererAdapter implements TelluxRendererAdapter {
   readonly type = 'webgl' as const
+  readonly transparent: boolean
+  readonly antialias: boolean
+  readonly samples = 0
   readonly supportsWebGLEffects = true
   readonly renderer: TelluxWebGLRenderer
   readonly ready = Promise.resolve()
 
   constructor(options: ViewerOptions) {
+    this.transparent = options.renderer?.transparent ?? false
+    this.antialias = options.renderer?.antialias ?? false
     this.renderer = new THREE.WebGLRenderer({
-      alpha: options.renderer?.transparent ?? false,
+      alpha: this.transparent,
       antialias: options.renderer?.antialias,
       outputBufferType: THREE.HalfFloatType
     }) as TelluxWebGLRenderer
@@ -107,6 +115,9 @@ class WebGLRendererAdapter implements TelluxRendererAdapter {
 
 class WebGPURendererAdapter implements TelluxRendererAdapter {
   readonly type = 'webgpu' as const
+  readonly transparent: boolean
+  readonly antialias: boolean
+  readonly samples: number
   readonly supportsWebGLEffects = false
   readonly renderer: TelluxWebGPURenderer
   readonly ready: Promise<void>
@@ -117,8 +128,11 @@ class WebGPURendererAdapter implements TelluxRendererAdapter {
 
   constructor(options: ViewerOptions = {}) {
     const rendererOptions: ViewerRendererOptions = options.renderer ?? {}
+    this.transparent = rendererOptions.transparent ?? false
+    this.antialias = rendererOptions.antialias ?? false
+    this.samples = rendererOptions.samples ?? 0
     this.renderer = new WebGPURenderer({
-      alpha: rendererOptions.transparent ?? false,
+      alpha: this.transparent,
       antialias: rendererOptions.antialias,
       samples: rendererOptions.samples,
       forceWebGL: rendererOptions.forceWebGL

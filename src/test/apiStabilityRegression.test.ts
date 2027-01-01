@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { Camera, type CameraState } from '../Camera'
+import { createCamera, type CameraView } from '../Camera'
 import type { ViewerOptions } from '../types'
-import { PointGraphics, PolygonGraphics, TextGraphics } from '../entities/EntityGraphics'
+import { createPointGraphics, createPolygonGraphics, createTextGraphics } from '../entities/EntityGraphics'
 import { PointGraphic } from '../entities/PointGraphic'
 import { PolygonGraphic } from '../entities/PolygonGraphic'
 import { SymbolGraphic } from '../entities/SymbolGraphic'
@@ -14,14 +14,14 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('stable API regressions', () => {
   it('returns a complete state reusable by Viewer initialization', () => {
-    const camera = new Camera(new THREE.PerspectiveCamera())
-    const state: CameraState = camera.getState()
-    const options: ViewerOptions = { camera: state }
-    const longitude: number = state.destination.longitude
+    const camera = createCamera(new THREE.PerspectiveCamera())
+    const view: CameraView = camera.getView()
+    const options: ViewerOptions = { camera: view }
+    const longitude: number = view.position.longitude
     expect(Number.isFinite(longitude)).toBe(true)
-    expect(options.camera?.destination).toHaveProperty('height')
-    state.orientation.heading = 123
-    expect(camera.getState().orientation.heading).not.toBe(123)
+    expect(options.camera?.position).toHaveProperty('height')
+    view.heading = 123
+    expect(camera.getView().heading).not.toBe(123)
   })
 
   it('restores zero-width point outlines and keeps size and visibility in sync', () => {
@@ -31,7 +31,7 @@ describe('stable API regressions', () => {
     const point = new PointGraphic({ position: new THREE.Vector3(), options: {
       pixelSize: 8, outline: { width: 0 }
     }, resolveColor: color => new THREE.Color(color) })
-    const handle = new PointGraphics(point)
+    const handle = createPointGraphics(point)
     const materials = point.object3D.children.slice(0, 2).map(child => (child as THREE.Points).material as THREE.PointsMaterial)
     expect(materials).toHaveLength(2)
     expect(materials.every(material => !material.visible)).toBe(true)
@@ -46,7 +46,7 @@ describe('stable API regressions', () => {
     expect(point.visualDiameter).toBe(12)
     point.dispose()
     const plain = new PointGraphic({ position: new THREE.Vector3(), options: {}, resolveColor: color => new THREE.Color(color) })
-    expect(new PointGraphics(plain).outline).toBeUndefined()
+    expect(createPointGraphics(plain).outline).toBeNull()
     plain.dispose()
   })
 
@@ -54,14 +54,14 @@ describe('stable API regressions', () => {
     const polygon = new PolygonGraphic({ worldPositions: [
       new THREE.Vector3(10, 0, 0), new THREE.Vector3(10, 1, 0), new THREE.Vector3(10, 0, 1)
     ], options: { positions: [], outline: {} }, resolveColor: color => new THREE.Color(color) })
-    new PolygonGraphics(polygon).outline!.color = '#00ff00'
+    createPolygonGraphics(polygon).outline!.color = '#00ff00'
     expect(polygon.outlineColor).toBe(0x00ff00)
     polygon.dispose()
     // Isolate DOM atlas allocation; SymbolGraphic still owns and updates the style state.
     vi.spyOn(GlyphAtlas, 'createGlyphTextRun').mockReturnValue({ contentW: 0, contentH: 0, quads: [] })
     const symbol = new SymbolGraphic({ position: new THREE.Vector3(), pixelRatio: 1,
       options: { text: { text: '', outline: { width: 0 } } } })
-    const text = new TextGraphics(symbol)
+    const text = createTextGraphics(symbol)
     text.outline!.color = '#ff0000'
     text.outline!.width = 3
     expect(symbol.outlineWidthValue).toBe(3)

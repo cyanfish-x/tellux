@@ -4,29 +4,31 @@ import { DEFAULT_CAMERA } from '../constants'
 import { resolveViewerCameraOptions } from '../ViewerOptionsResolver'
 
 describe('resolveViewerCameraOptions', () => {
-  it('keeps the default destination when only projection is provided', () => {
+  it('keeps the default position when only projection is provided', () => {
     const options = resolveViewerCameraOptions({
       projection: { far: 50_000_000 }
     })
 
-    expect(options.destination).toEqual(DEFAULT_CAMERA.destination)
-    expect(options.orientation).toEqual(DEFAULT_CAMERA.orientation)
+    expect(options.position).toEqual(DEFAULT_CAMERA.destination)
+    expect(options.heading).toBe(DEFAULT_CAMERA.orientation.heading)
+    expect(options.pitch).toBe(DEFAULT_CAMERA.orientation.pitch)
+    expect(options.roll).toBe(DEFAULT_CAMERA.orientation.roll)
     expect(options.projection.fov).toBe(DEFAULT_CAMERA.projection.fov)
     expect(options.projection.far).toBe(50_000_000)
   })
 
-  it('reads a destination tuple with required height', () => {
+  it('reads a position tuple with required height', () => {
     const options = resolveViewerCameraOptions({
-      destination: [139.8, 35.6812, 1200],
-      orientation: { heading: 45 }
+      position: [139.8, 35.6812, 1200],
+      heading: 45
     })
 
-    expect(options.destination).toEqual({
+    expect(options.position).toEqual({
       longitude: 139.8,
       latitude: 35.6812,
       height: 1200
     })
-    expect(options.orientation.heading).toBe(45)
-    expect(options.orientation.pitch).toBe(DEFAULT_CAMERA.orientation.pitch)
+    expect(options.heading).toBe(45)
+    expect(options.pitch).toBe(DEFAULT_CAMERA.orientation.pitch)
   })
 })

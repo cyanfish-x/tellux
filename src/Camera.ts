@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { CAMERA_FRAME, DEFAULT_CAMERA, DEG2RAD } from './constants'
+import type { ViewerControls } from './controls/ViewerControls'
 import { hasExplicitHeight, readLonLat, readLonLatHeight } from './lonlat'
+import type { FlyToHandleOptions, FlyToViewOptions } from './types/flights'
 import type { LonLatHeight, LonLatHeightLike, LonLatLike, ScreenPosition } from './types/spatial'
 
 /**
@@ -231,9 +233,61 @@ export function getFlightAbortReason(signal: AbortSignal): unknown {
   return signal.reason ?? createFlightAbortError()
 }
 
+/**
+ * 相机统一飞行委托接口，由 {@link TargetFlightController} 实现并通过包内辅助函数绑定。
+ *
+ * Internal flight delegate implemented by {@link TargetFlightController} and
+ * bound via {@link bindCameraFlightDelegate}.
+ */
+export interface CameraFlightDelegate {
+  flyTo(target: object | FlyToViewOptions, options?: FlyToHandleOptions): Promise<boolean>
+}
+
+export let createCamera: (
+  camera: THREE.PerspectiveCamera,
+  getActiveEllipsoid?: CameraEllipsoidProvider
+) => Camera
+
 const allowUndergroundListeners = new WeakMap<Camera, Set<(value: boolean) => void>>()
 const viewportProviders = new WeakMap<Camera, () => CameraViewport | null>()
 const flightAborters = new WeakMap<Camera, (reason?: unknown) => void>()
+const cameraControlsMap = new WeakMap<Camera, ViewerControls>()
+const cameraFlightDelegates = new WeakMap<Camera, CameraFlightDelegate>()
+
+/**
+ * 内部绑定 `camera.controls` 门面引用，保持初始化顺序解耦且与 V2 `viewer.camera.controls` 同构。
+ *
+ * Internally binds the `camera.controls` facade reference to match V2
+ * `viewer.camera.controls` without creating constructor cycles.
+ */
+export function bindCameraControls(camera: Camera, controls: ViewerControls): () => void {
+  cameraControlsMap.set(camera, controls)
+  return () => {
+    if (cameraControlsMap.get(camera) === controls) {
+      cameraControlsMap.delete(camera)
+    }
+  }
+}
+
+/**
+ * 内部绑定统一飞行控制器委托，使 `camera.flyTo(handle | view, options?)` 可直接路由到
+ * {@link TargetFlightController}。返回幂等解绑函数。
+ *
+ * Internally binds the unified flight controller delegate so
+ * `camera.flyTo(handle | view, options?)` routes through
+ * {@link TargetFlightController}. Returns an idempotent unbind function.
+ */
+export function bindCameraFlightDelegate(
+  camera: Camera,
+  delegate: CameraFlightDelegate
+): () => void {
+  cameraFlightDelegates.set(camera, delegate)
+  return () => {
+    if (cameraFlightDelegates.get(camera) === delegate) {
+      cameraFlightDelegates.delete(camera)
+    }
+  }
+}
 
 /**
  * 内部注册 `allowUnderground` 变更监听（替代对外暴露的 public 回调属性）。
@@ -309,6 +363,11 @@ const SCRATCH_FRAME_MATRIX = new THREE.Matrix4()
  * Camera controller with Cesium-style view methods.
  */
 export class Camera {
+  static {
+    createCamera = (camera, getActiveEllipsoid = () => null) =>
+      new Camera(camera, getActiveEllipsoid)
+  }
+
   /**
    * 底层 Three.js 透视相机。越过这条线后的修改由调用方自负。
    *
@@ -321,20 +380,7 @@ export class Camera {
 
   private _allowUnderground = false
 
-  /**
-   * 防穿地开关变化回调；由 Viewer 注入以同步底层控件的离地约束。内部使用。
-   * 新代码请改用 `registerAllowUndergroundListener`；此属性将在 P7 门面切换时移除。
-   *
-   * Listener invoked when {@link allowUnderground} changes, injected by the Viewer
-   * to sync the underlying controls' ground-clamp constraint. Internal.
-   * Prefer `registerAllowUndergroundListener`; this field is scheduled for removal in P7.
-   *
-   * @internal
-   * @deprecated Use `registerAllowUndergroundListener` instead.
-   */
-  onAllowUndergroundChange?: (value: boolean) => void
-
-  constructor(
+  private constructor(
     camera: THREE.PerspectiveCamera,
     private readonly getActiveEllipsoid: CameraEllipsoidProvider = () => null
   ) {
@@ -342,6 +388,19 @@ export class Camera {
     flightAborters.set(this, (reason?: unknown) => {
       this.abortFlight(reason ?? createFlightAbortError())
     })
+  }
+
+  /**
+   * 相机交互控制器门面，与 V2 `viewer.camera.controls` 同构。
+   *
+   * Camera interaction controls facade, matching V2 `viewer.camera.controls`.
+   */
+  get controls(): ViewerControls {
+    const controls = cameraControlsMap.get(this)
+    if (!controls) {
+      throw new Error('Camera controls are not bound.')
+    }
+    return controls
   }
 
   /**
@@ -363,21 +422,21 @@ export class Camera {
   set allowUnderground(value: boolean) {
     if (this._allowUnderground === value) return
     this._allowUnderground = value
-    this.onAllowUndergroundChange?.(value)
     allowUndergroundListeners.get(this)?.forEach((listener) => {
       listener(value)
     })
   }
 
   /**
-   * 平滑飞行到目标位置。
+   * 平滑飞行到目标视角或已注册场景句柄（Model / Tileset / Entity / Anchor）。
    *
    * 新的飞行会中断尚未完成的旧飞行（旧 Promise 解析为 `false`）。`duration`
    * 使用秒作为单位；未传入时会根据当前视角和目标视角估算一个飞行时间。
    * 正常抵达解析为 `true`；被用户输入、后续飞行、`setView` 或 `cancelFlight()`
    * 中断解析为 `false`；外部 `signal` 取消或销毁以 `AbortError` 拒绝。
    *
-   * Smoothly flies the camera to a destination.
+   * Smoothly flies the camera to a view destination or registered scene handle
+   * (Model / Tileset / Entity / Anchor).
    *
    * A new flight interrupts any unfinished previous flight (resolving it to
    * `false`). `duration` is in seconds; when omitted, an estimated duration is
@@ -386,7 +445,64 @@ export class Camera {
    * or `cancelFlight()`, and rejects with `AbortError` on `signal` abort or
    * disposal.
    */
-  flyTo(options: CameraFlyToOptions): Promise<boolean> {
+  flyTo(target: object, options?: FlyToHandleOptions): Promise<boolean>
+  flyTo(target: FlyToViewOptions): Promise<boolean>
+  flyTo(options: CameraFlyToOptions): Promise<boolean>
+  flyTo(
+    target: CameraFlyToOptions | FlyToViewOptions | object,
+    options?: FlyToHandleOptions
+  ): Promise<boolean> {
+    if (!target || typeof target !== 'object') {
+      return Promise.reject(
+        new Error('Invalid flyTo target: expected a registered handle or camera view options.')
+      )
+    }
+
+    if ('destination' in target) {
+      return this.#flyToDestination(target as CameraFlyToOptions)
+    }
+
+    const delegate = cameraFlightDelegates.get(this)
+    if (delegate) {
+      return delegate.flyTo(target, options)
+    }
+
+    const view = target as Partial<FlyToViewOptions>
+    if (view.position !== undefined) {
+      const signal = view.signal ?? options?.signal
+      if (signal?.aborted) {
+        return Promise.reject(getFlightAbortReason(signal))
+      }
+      let position: LonLatHeight
+      try {
+        position = readLonLatHeight(view.position)
+      } catch (error) {
+        return Promise.reject(
+          error instanceof Error
+            ? error
+            : new Error('Invalid flyTo camera view position.')
+        )
+      }
+      return this.#flyToDestination({
+        destination: position,
+        orientation: {
+          heading: view.heading ?? options?.heading,
+          pitch: view.pitch ?? options?.pitch,
+          roll: view.roll ?? options?.roll
+        },
+        duration: view.duration ?? options?.duration,
+        maximumHeight: view.maximumHeight ?? options?.maximumHeight,
+        easingFunction: view.easing ?? options?.easing,
+        signal
+      })
+    }
+
+    return Promise.reject(
+      new Error('Invalid flyTo target: unregistered handle or camera view missing position.')
+    )
+  }
+
+  #flyToDestination(options: CameraFlyToOptions): Promise<boolean> {
     if (options.signal?.aborted) {
       return Promise.reject(getFlightAbortReason(options.signal))
     }

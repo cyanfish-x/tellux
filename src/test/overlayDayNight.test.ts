@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
-import { ImageryLayer } from '../LayerManager'
+import { createImageryLayer } from '../LayerManager'
 import { ImageryOverlayFactory } from '../tiles/ImageryOverlayFactory'
 import {
   applyOverlayDayNightStyle,
@@ -125,7 +125,7 @@ describe('overlay day/night opacity', () => {
       type: 'xyz',
       url: 'https://example.test/tiles/{z}/{y}/{x}.jpg'
     })
-    const layer = new ImageryLayer({
+    const layer = createImageryLayer({
       id: 'night',
       source: {
         type: 'xyz',

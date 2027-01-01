@@ -1,33 +1,33 @@
 import type { SpringControlOptions } from '../SpringControl'
-import type {
-  ViewerAtmosphereOptions,
-  ViewerCloudOptions,
-  ViewerPostProcessOptions
-} from './scene'
 
 /**
- * Viewer 调试设置面板的初始值。形状与 {@link ViewerSceneOptions} /
- * {@link ViewerPostProcessOptions} 对应领域同构。
+ * 挂件可见性门面（`viewer.widgets.timeline` / `viewer.widgets.debugPanel`）。
  *
- * Initial values for the Viewer debug settings panel. Nested the same way as
- * the corresponding {@link ViewerSceneOptions} / {@link ViewerPostProcessOptions}
- * domains.
+ * 读写 `show` 可在运行时动态开关挂件；首次开启时按需创建挂载。
+ *
+ * Widget visibility facade (`viewer.widgets.timeline` / `viewer.widgets.debugPanel`).
+ *
+ * Reading/writing `show` toggles the widget at runtime; enabling for the first
+ * time mounts it on demand.
+ */
+export interface WidgetVisibilityFacade {
+  /** 挂件当前是否显示。Whether the widget is currently shown. */
+  show: boolean
+}
+
+/**
+ * Viewer 调试设置面板的 UI 配置。
+ *
+ * 画面、环境、渲染器与时钟初值不再重复放入调试面板，请写入对应领域配置
+ * （`scene.environment` / `effects` / `renderer` / `clock`）。
+ *
+ * UI-only options for the Viewer debug settings panel.
+ *
+ * Initial scene, environment, renderer, and clock values belong in their
+ * respective domains (`scene.environment` / `effects` / `renderer` / `clock`)
+ * rather than duplicated here.
  */
 export interface DebugSettingsPanelOptions {
-  /** 大气初始值。Atmosphere initial values. */
-  atmosphere?: ViewerAtmosphereOptions
-  /** 体积云初始值。Volumetric cloud initial values. */
-  clouds?: ViewerCloudOptions
-  /** 后处理初始值。Post-process initial values. */
-  postProcess?: Pick<
-    ViewerPostProcessOptions,
-    'toneMapping' | 'lensFlare' | 'smaa' | 'taa' | 'dithering'
-  >
-  /** 渲染器初始值。Renderer initial values. */
-  renderer?: {
-    /** 像素比。Pixel ratio. */
-    resolutionScale?: number
-  }
   /** 是否显示 FPS，默认 `true`。Whether to show FPS. Defaults to `true`. */
   showFps?: boolean
 }
@@ -86,28 +86,26 @@ export interface ViewerWidgetOptions {
   /**
    * 是否挂载内置调试设置面板，默认 `false`。
    *
-   * 传入对象时会作为面板初始值，并与当前页面缓存值合并。
+   * 传入布尔值仅表达初始可见性，首次开启时按需创建；传入对象时保留纯 UI 配置
+   * （并与当前页面缓存的 UI 状态合并）。
    *
    * Whether to mount the built-in debug settings panel. Defaults to `false`.
    *
-   * Pass an object to provide initial panel values. They are merged with cached
-   * values for the current page.
+   * A boolean expresses initial visibility (mounted on demand when first
+   * enabled). Passing an object supplies UI-only panel options.
    */
-  settingsPanel?: boolean | DebugSettingsPanelOptions
+  debugPanel?: boolean | DebugSettingsPanelOptions
   /**
    * 是否挂载内置时间条，默认 `false`。
    *
-   * 传入对象时可配置显示范围与交互。时钟初始状态通过 `ViewerOptions.clock`
-   * 配置；启用时间条且未显式设置 `clock.shouldAnimate` 时默认自动推进，完整
-   * Clock 配置省略时从当前真实时间以 `1×` 流动；云速联动需显式设置
-   * `linkCloudSpeed: true`。
+   * 传入布尔值仅表达初始可见性，首次开启时按需创建；传入对象时可配置显示范围与交互。
+   * 时钟初始状态通过 `ViewerOptions.clock` 配置；云速联动需显式设置 `linkCloudSpeed: true`。
    *
    * Whether to mount the built-in timeline. Defaults to `false`.
    *
-   * Pass an object to configure the displayed range and interaction. Clock
-   * state is initialized through `ViewerOptions.clock`. Enabling the timeline
-   * advances time unless `clock.shouldAnimate` is explicitly set. With clock
-   * options omitted, it follows real time at `1x`. Cloud-speed linking requires
+   * A boolean expresses initial visibility (mounted on demand when first
+   * enabled). Passing an object configures range and interaction. Clock state
+   * belongs in `ViewerOptions.clock`. Cloud-speed linking requires
    * `linkCloudSpeed: true`.
    */
   timeline?: boolean | TimelineOptions

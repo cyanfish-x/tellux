@@ -1,8 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
-import { ImageryLayer } from '../LayerManager'
-import { LayerManager } from '../LayerManager'
+import { createImageryLayer, createLayerManager } from '../LayerManager'
 import { ImageryOverlayFactory } from '../tiles/ImageryOverlayFactory'
 import { TerrainTilesetFactory } from '../tiles/TerrainTilesetFactory'
 import { WebGPUTerrainOverlayPlugin } from '../tiles/WebGPUTerrainOverlayPlugin'
@@ -11,7 +10,7 @@ describe('terrain imagery overlays', () => {
   it('notifies initial imagery layers so the viewer can rebuild terrain with overlays', () => {
     const changes: Array<{ type: string; layerCount: number }> = []
 
-    new LayerManager([
+    createLayerManager([
       {
         id: 'satellite',
         source: {
@@ -50,7 +49,7 @@ describe('terrain imagery overlays', () => {
       useDirectOverlayTexture: false,
       registerCommonTilesetPlugins: () => {}
     })
-    const layer = new ImageryLayer({
+    const layer = createImageryLayer({
       id: 'satellite',
       source: {
         type: 'xyz',
@@ -152,7 +151,7 @@ describe('terrain imagery overlays', () => {
       useDirectOverlayTexture: true,
       registerCommonTilesetPlugins: () => {}
     })
-    const layer = new ImageryLayer({
+    const layer = createImageryLayer({
       id: 'satellite',
       source: {
         type: 'xyz',

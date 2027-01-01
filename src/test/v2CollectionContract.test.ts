@@ -4,14 +4,15 @@ import type { GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
-  LayerManager,
+  createLayerManager,
   rejectImageryLayerReady,
   resolveImageryLayerReady,
   type ImageryLayerChange
 } from '../LayerManager'
-import { EntityManager } from '../entities/EntityManager'
+import { createEntityManager } from '../entities/EntityManager'
+import { getEntityRoot } from '../entities/Entity'
 import type { GroundClampContext } from '../entities/groundClamp'
-import { HismManager } from '../hism/core/HismManager'
+import { createHismManager, type HismManager } from '../hism/core/HismManager'
 import { validateHismLayerOptions } from '../hism/core/validateHismLayerOptions'
 import { readLonLatHeight } from '../lonlat'
 import { runBatchCreate } from '../lifecycle/ResourceLifecycle'
@@ -151,9 +152,9 @@ function createMockTilesetManager() {
   }
 }
 
-function createEntityManager() {
+function createEntityManagerFixture() {
   const groundClamp = createMockGroundClamp()
-  const manager = new EntityManager({
+  const manager = createEntityManager({
     scene: new THREE.Scene(),
     toVector3: (input, target) => {
       const { longitude, latitude, height } = readLonLatHeight(input)
@@ -172,9 +173,9 @@ function createEntityManager() {
   return { manager, groundClamp }
 }
 
-function createHismManager() {
+function createHismManagerFixture() {
   const domElement = { clientWidth: 800, clientHeight: 600 } as HTMLElement
-  return new HismManager({
+  return createHismManager({
     scene: new THREE.Scene(),
     camera: new THREE.PerspectiveCamera(60, 800 / 600, 1, 10000),
     domElement,
@@ -221,7 +222,7 @@ const COLLECTION_HARNESSES: CollectionHarness[] = [
   {
     name: 'LayerManager (overlays)',
     create: () => {
-      const mgr = new LayerManager([], () => undefined)
+      const mgr = createLayerManager([], () => undefined)
       return {
         get size() { return mgr.size },
         add: (id) => mgr.add({ id, source: { type: 'xyz', url: 'https://example.test/{z}/{x}/{y}.png' } }),
@@ -269,7 +270,7 @@ const COLLECTION_HARNESSES: CollectionHarness[] = [
   {
     name: 'EntityManager (entities)',
     create: () => {
-      const { manager: mgr } = createEntityManager()
+      const { manager: mgr } = createEntityManagerFixture()
       return {
         get size() { return mgr.size },
         add: (id) => mgr.add({ id, position: [0, 0, 0] }),
@@ -285,7 +286,7 @@ const COLLECTION_HARNESSES: CollectionHarness[] = [
   {
     name: 'HismManager (instances)',
     create: () => {
-      const mgr = createHismManager()
+      const mgr = createHismManagerFixture()
       const geometry = new THREE.BoxGeometry(1, 1, 1)
       const material = new THREE.MeshBasicMaterial()
       return {
@@ -440,7 +441,7 @@ describe('batch initialization atomicity', () => {
 
   it('rejects duplicate initial IDs in LayerManager before emitting any change', () => {
     const changes: ImageryLayerChange[] = []
-    expect(() => new LayerManager([
+    expect(() => createLayerManager([
       { id: 'dup', source: { type: 'xyz', url: 'https://a/{z}/{x}/{y}.png' } },
       { id: 'dup', source: { type: 'xyz', url: 'https://b/{z}/{x}/{y}.png' } }
     ], (_layers, change) => changes.push(change))).toThrow(/duplicate id/i)
@@ -533,7 +534,7 @@ describe('Loadable state, failure retention, and AbortError on removal', () => {
 
   it('tracks async GeoJSON imagery loading, failure retention, and removal abort', async () => {
     const changes: ImageryLayerChange[] = []
-    const manager = new LayerManager([], (_layers, change) => changes.push(change))
+    const manager = createLayerManager([], (_layers, change) => changes.push(change))
 
     const layer = manager.add({
       id: 'geo',
@@ -647,7 +648,7 @@ describe('Loadable state, failure retention, and AbortError on removal', () => {
 
 describe('HISM contract and mutual exclusion', () => {
   it('exposes instanceCount immediately, visibleInstanceCount as 0 before first update, and Loadable fields', async () => {
-    const manager = createHismManager()
+    const manager = createHismManagerFixture()
     const layer = manager.add({
       id: 'forest',
       archetypes: [{
@@ -690,7 +691,7 @@ describe('HISM contract and mutual exclusion', () => {
 
 describe('Entity ground-clamped graphics facades and legacy aliases', () => {
   it('returns non-null facades for clamped polyline and polygon and drives shared properties', () => {
-    const { manager, groundClamp } = createEntityManager()
+    const { manager, groundClamp } = createEntityManagerFixture()
 
     const route = manager.add({
       id: 'route',
@@ -733,7 +734,7 @@ describe('Entity ground-clamped graphics facades and legacy aliases', () => {
     })
     expect(area.polygon).not.toBeNull()
     expect(area.polyline).toBeNull()
-    expect(area.polygon!.outline).toBeUndefined()
+    expect(area.polygon!.outline).toBeNull()
     expect(area.polygon!.color).toBe(0x00ff00)
     area.polygon!.color = '#ff00ff'
     area.polygon!.opacity = 0.25
@@ -743,16 +744,14 @@ describe('Entity ground-clamped graphics facades and legacy aliases', () => {
     // Entity show drives ground group visibility as well as root visibility.
     expect(groundClamp.root.children).toHaveLength(2)
     route.show = false
-    expect(route.object3D.visible).toBe(false)
+    expect(getEntityRoot(route)?.visible).toBe(false)
     const routeGround = groundClamp.root.children.find((child) => child.name === 'route-ground')
     expect(routeGround?.visible).toBe(false)
 
-    // Legacy aliases still work alongside V2 contract.
-    expect(manager.getById('route')).toBe(route)
-    expect(manager.getById('missing')).toBeUndefined()
+    expect(manager.get('route')).toBe(route)
     expect(manager.get('missing')).toBeNull()
-    expect(manager.contains('route')).toBe(true)
-    expect(manager.values).toEqual([route, area])
+    expect(manager.has('route')).toBe(true)
+    expect(manager.list()).toEqual([route, area])
   })
 })
 

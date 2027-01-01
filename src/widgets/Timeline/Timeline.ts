@@ -98,10 +98,10 @@ function mountTimeline(viewer: Viewer, options: TimelineOptions) {
   const linkCloudSpeed = options.linkCloudSpeed === true
   const initialTime = viewer.clock.currentTime
 
-  let baseCloudSpeed = viewer.scene.clouds.speed
+  let baseCloudSpeed = viewer.scene.environment.clouds.speed
   let lastAppliedLinkedSpeed: number | null = null
   const syncCloudSpeed = () => {
-    const currentSpeed = viewer.scene.clouds.speed
+    const currentSpeed = viewer.scene.environment.clouds.speed
     baseCloudSpeed = nextLinkedCloudSpeedBase(
       currentSpeed,
       lastAppliedLinkedSpeed,
@@ -116,7 +116,7 @@ function mountTimeline(viewer: Viewer, options: TimelineOptions) {
     if (nextSpeed === null) return
     lastAppliedLinkedSpeed = nextSpeed
     if (currentSpeed !== nextSpeed) {
-      viewer.scene.clouds.speed = nextSpeed
+      viewer.scene.environment.clouds.speed = nextSpeed
     }
   }
 
@@ -511,7 +511,7 @@ function mountTimeline(viewer: Viewer, options: TimelineOptions) {
       for (const cleanup of pointerCleanups) cleanup()
       window.removeEventListener('blur', endActiveControl)
       if (linkCloudSpeed) {
-        viewer.scene.clouds.speed = baseCloudSpeed
+        viewer.scene.environment.clouds.speed = baseCloudSpeed
       }
       root.remove()
     },

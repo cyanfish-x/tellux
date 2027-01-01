@@ -20,6 +20,8 @@ type ViewerControlsKey =
   | 'maxDistance'
   | 'minAltitude'
   | 'maxAltitude'
+  | 'minPitch'
+  | 'maxPitch'
   | 'rotationSpeed'
   | 'zoomSpeed'
   | 'addEventListener'

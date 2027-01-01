@@ -43,12 +43,12 @@ export interface ViewerInteractionManagerOptions {
     options?: ViewerPickOptions
   ) => ViewerPickResult[]
   /**
-   * 是否在鼠标事件中自动执行隐式拾取。默认 `true`（兼容 0.3）；设为 `false`
-   * 时启用 V2 零隐式拾取模式，事件仅携带 `type`、`viewer`、`screenPosition`、
-   * `originalEvent`。
+   * 是否在鼠标事件中自动执行隐式拾取。默认 `false`（V2 零隐式拾取模式），事件仅携带
+   * `type`、`viewer`、`screenPosition`、`originalEvent`；显式设为 `true` 时保留 0.3
+   * 兼容的自动求交负载。
    *
-   * Whether mouse events run implicit picking automatically. Defaults to `true`
-   * for 0.3 compatibility; set to `false` for V2 zero-implicit-pick mode.
+   * Whether mouse events run implicit picking automatically. Defaults to `false`
+   * (V2 zero-implicit-pick mode); pass `true` for legacy 0.3 implicit picking.
    */
   implicitPick?: boolean
   scheduleAnimationFrame?: (callback: FrameRequestCallback) => number
@@ -194,7 +194,7 @@ export class ViewerInteractionManager {
   }
 
   private readonly handleCanvasClick = (originalEvent: MouseEvent) => {
-    if (this.options.implicitPick === false) {
+    if (this.options.implicitPick !== true) {
       if (!this.hasEventListeners('click')) return
       this.dispatchEvent(
         'click',
@@ -221,7 +221,7 @@ export class ViewerInteractionManager {
     this.pendingMouseMove = null
     if (this.isDisposed || !originalEvent || !this.hasEventListeners('mousemove')) return
 
-    if (this.options.implicitPick === false) {
+    if (this.options.implicitPick !== true) {
       this.dispatchEvent(
         'mousemove',
         this.createMouseEventV2('mousemove', originalEvent) as unknown as ViewerEventMap['mousemove']

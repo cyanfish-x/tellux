@@ -8,63 +8,52 @@ import {
 } from "./controls"
 import { formatRadians } from "./time"
 import type { DebugSettingsPanelOptions } from "./types"
-import { stageEnabled, starsOptions } from "./apply-initial-settings"
 
 export function buildDebugSettingsControls(
   content: HTMLElement,
   viewer: Viewer,
   settings: DebugSettingsPanelOptions
 ) {
-  const atmosphere = settings.atmosphere
-  const lighting = atmosphere?.lighting
-  const scattering = atmosphere?.scattering
-  const sky = atmosphere?.sky
-  const stars = starsOptions(sky?.stars)
-  const fallback = atmosphere?.fallbackAmbientLight
-  const clouds = settings.clouds
-  const postProcess = settings.postProcess
-  const renderer = settings.renderer
   const skyToggle = createSwitchControl(
     "sky-atmosphere",
     "大气",
-    atmosphere?.show ?? viewer.scene.atmosphere.show
+    viewer.scene.environment.atmosphere.show
   )
   const starsToggle = createSwitchControl(
     "stars",
     "星空",
-    stars?.show ?? viewer.scene.atmosphere.sky.stars.show
+    viewer.scene.environment.sky.stars.show
   )
   const transmittanceToggle = createSwitchControl(
     "atmosphere-transmittance",
     "透射衰减",
-    scattering?.transmittance ?? viewer.scene.atmosphere.scattering.transmittance
+    viewer.scene.environment.atmosphere.scattering.transmittance
   )
   const nativeInscatterToggle = createSwitchControl(
     "atmosphere-inscatter",
     "原生散射",
-    scattering?.inscatter ?? viewer.scene.atmosphere.scattering.inscatter
+    viewer.scene.environment.atmosphere.scattering.inscatter
   )
   const lightingModeControl = createSelectControl({
     id: "atmosphere-lighting-mode",
     label: "光照模式",
-    value:
-      lighting?.mode ?? viewer.scene.atmosphere.lighting.mode,
+    value: viewer.scene.environment.lighting.mode,
     options: ["post-process", "light-source"] as const,
   })
   const inscatterHorizonToggle = createSwitchControl(
     "atmosphere-inscatter-horizon",
     "地平线散射",
-    viewer.scene.atmosphere.scattering.horizonBlend
+    viewer.scene.environment.atmosphere.scattering.horizonBlend
   )
   const sunLightToggle = createSwitchControl(
     "atmosphere-sun-light",
     "太阳光照",
-    lighting?.sunLight ?? viewer.scene.atmosphere.lighting.sunLight
+    viewer.scene.environment.lighting.sun.enabled
   )
   const skyLightToggle = createSwitchControl(
     "atmosphere-sky-light",
     "天空光照",
-    lighting?.skyLight ?? viewer.scene.atmosphere.lighting.skyLight
+    viewer.scene.environment.lighting.sky.enabled
   )
   const sunLightIntensityControl = createRangeControl({
     id: "atmosphere-sun-light-intensity",
@@ -72,9 +61,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 8,
     step: 0.05,
-    value:
-      lighting?.sunLightIntensity ??
-      viewer.scene.atmosphere.lighting.sunLightIntensity,
+    value: viewer.scene.environment.lighting.sun.intensity,
     format: (value) => value.toFixed(2),
   })
   const skyLightIntensityControl = createRangeControl({
@@ -83,15 +70,13 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 8,
     step: 0.05,
-    value:
-      lighting?.skyLightIntensity ??
-      viewer.scene.atmosphere.lighting.skyLightIntensity,
+    value: viewer.scene.environment.lighting.sky.intensity,
     format: (value) => value.toFixed(2),
   })
   const fallbackAmbientLightToggle = createSwitchControl(
     "fallback-ambient-light",
     "环境光",
-    fallback?.enabled ?? viewer.scene.atmosphere.fallbackAmbientLight.enabled
+    viewer.scene.environment.lighting.ambient.enabled
   )
   const fallbackAmbientLightIntensityControl = createRangeControl({
     id: "fallback-ambient-light-intensity",
@@ -99,56 +84,54 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 4,
     step: 0.01,
-    value:
-      fallback?.intensity ??
-      viewer.scene.atmosphere.fallbackAmbientLight.intensity,
+    value: viewer.scene.environment.lighting.ambient.intensity,
     format: (value) => value.toFixed(2),
   })
   const sunDiscToggle = createSwitchControl(
     "atmosphere-sun-disc",
     "太阳盘",
-    sky?.sun ?? viewer.scene.atmosphere.sky.sun
+    viewer.scene.environment.sky.sun.show
   )
   const moonToggle = createSwitchControl(
     "atmosphere-moon",
     "月亮",
-    sky?.moon ?? viewer.scene.atmosphere.sky.moon
+    viewer.scene.environment.sky.moon.show
   )
   const correctAltitudeToggle = createSwitchControl(
     "atmosphere-correct-altitude",
     "高度修正",
-    scattering?.correctAltitude ?? viewer.scene.atmosphere.scattering.correctAltitude
+    viewer.scene.environment.atmosphere.scattering.correctAltitude
   )
   const correctGeometricToggle = createSwitchControl(
     "atmosphere-correct-geometric",
     "瓦片法线修正",
-    scattering?.correctGeometricError ??
-      viewer.scene.atmosphere.scattering.correctGeometricError
+    viewer.scene.environment.atmosphere.scattering.correctGeometricError
   )
   const cloudToggle = createSwitchControl(
     "clouds",
     "体积云",
-    clouds?.show ?? viewer.scene.clouds.show
+    viewer.scene.environment.clouds.show
   )
   const lensFlareToggle = createSwitchControl(
     "lens-flare",
     "镜头光晕",
-    stageEnabled(postProcess?.lensFlare) ?? viewer.postProcess.lensFlare.enabled
+    viewer.effects.lensFlare.enabled
   )
+  const aaMode = viewer.effects.antiAliasing.mode
   const smaaToggle = createSwitchControl(
     "smaa",
     "SMAA",
-    stageEnabled(postProcess?.smaa) ?? viewer.postProcess.smaa.enabled
+    aaMode === "smaa" || (aaMode === "auto" && viewer.renderer.backend === "webgl")
   )
   const taaToggle = createSwitchControl(
     "taa",
     "TAA（WebGPU）",
-    stageEnabled(postProcess?.taa) ?? viewer.postProcess.taa.enabled
+    aaMode === "taa"
   )
   const ditheringToggle = createSwitchControl(
     "dithering",
     "抖动",
-    stageEnabled(postProcess?.dithering) ?? viewer.postProcess.dithering.enabled
+    viewer.effects.dithering.enabled
   )
   const fpsToggle = createSwitchControl(
     "fps",
@@ -162,7 +145,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 1,
     step: 0.01,
-    value: clouds?.coverage ?? viewer.scene.clouds.coverage,
+    value: viewer.scene.environment.clouds.coverage,
     format: (value) => value.toFixed(2),
   })
   const cloudSpeedControl = createRangeControl({
@@ -171,7 +154,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 0.02,
     step: 0.0001,
-    value: clouds?.speed ?? viewer.scene.clouds.speed,
+    value: viewer.scene.environment.clouds.speed,
     format: (value) => value.toFixed(4),
   })
   const cloudAltitudeControl = createRangeControl({
@@ -180,7 +163,7 @@ export function buildDebugSettingsControls(
     min: 200,
     max: 4000,
     step: 50,
-    value: clouds?.layer?.altitude ?? viewer.scene.clouds.layer.altitude,
+    value: viewer.scene.environment.clouds.layer.altitude,
     format: (value) => `${Math.round(value)}m`,
   })
   const cloudHeightControl = createRangeControl({
@@ -189,7 +172,7 @@ export function buildDebugSettingsControls(
     min: 100,
     max: 3000,
     step: 50,
-    value: clouds?.layer?.height ?? viewer.scene.clouds.layer.height,
+    value: viewer.scene.environment.clouds.layer.height,
     format: (value) => `${Math.round(value)}m`,
   })
   const inscatterIntensityControl = createRangeControl({
@@ -198,14 +181,10 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 1,
     step: 0.01,
-    value:
-      scattering?.intensity ??
-      viewer.scene.atmosphere.scattering.intensity,
+    value: viewer.scene.environment.atmosphere.scattering.intensity,
     format: (value) => value.toFixed(2),
   })
-  const horizonRange =
-    scattering?.horizonRange ??
-    viewer.scene.atmosphere.scattering.horizonRange
+  const horizonRange = viewer.scene.environment.atmosphere.scattering.horizonRange
   const horizonStartControl = createRangeControl({
     id: "atmosphere-horizon-start",
     label: "边缘保留",
@@ -230,7 +209,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 4,
     step: 0.01,
-    value: lighting?.albedoScale ?? viewer.scene.atmosphere.lighting.albedoScale,
+    value: viewer.scene.environment.lighting.albedoScale,
     format: (value) => value.toFixed(2),
   })
   const sunAngularRadiusControl = createRangeControl({
@@ -239,9 +218,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 0.1,
     step: 0.0005,
-    value:
-      sky?.sunAngularRadius ??
-      viewer.scene.atmosphere.sky.sunAngularRadius,
+    value: viewer.scene.environment.sky.sun.angularRadius,
     format: formatRadians,
   })
   const moonAngularRadiusControl = createRangeControl({
@@ -250,9 +227,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 0.1,
     step: 0.0005,
-    value:
-      sky?.moonAngularRadius ??
-      viewer.scene.atmosphere.sky.moonAngularRadius,
+    value: viewer.scene.environment.sky.moon.angularRadius,
     format: formatRadians,
   })
   const lunarRadianceScaleControl = createRangeControl({
@@ -261,9 +236,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 8,
     step: 0.05,
-    value:
-      sky?.lunarRadianceScale ??
-      viewer.scene.atmosphere.sky.lunarRadianceScale,
+    value: viewer.scene.environment.sky.moon.radianceScale,
     format: (value) => value.toFixed(2),
   })
   const shadowRadiusControl = createRangeControl({
@@ -272,8 +245,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 16,
     step: 0.25,
-    value:
-      atmosphere?.shadow?.radius ?? viewer.scene.atmosphere.shadow.radius,
+    value: viewer.scene.environment.atmosphere.shadow.radius,
     format: (value) => value.toFixed(2),
   })
   const shadowSampleCountControl = createRangeControl({
@@ -282,9 +254,7 @@ export function buildDebugSettingsControls(
     min: 1,
     max: 16,
     step: 1,
-    value:
-      atmosphere?.shadow?.sampleCount ??
-      viewer.scene.atmosphere.shadow.sampleCount,
+    value: viewer.scene.environment.atmosphere.shadow.sampleCount,
     format: (value) => String(Math.round(value)),
   })
   const starsIntensityControl = createRangeControl({
@@ -293,7 +263,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 8,
     step: 0.05,
-    value: stars?.intensity ?? viewer.scene.atmosphere.sky.stars.intensity,
+    value: viewer.scene.environment.sky.stars.intensity,
     format: (value) => value.toFixed(2),
   })
   const starsPointSizeControl = createRangeControl({
@@ -302,7 +272,7 @@ export function buildDebugSettingsControls(
     min: 0.1,
     max: 4,
     step: 0.05,
-    value: stars?.pointSize ?? viewer.scene.atmosphere.sky.stars.pointSize,
+    value: viewer.scene.environment.sky.stars.pointSize,
     format: (value) => value.toFixed(2),
   })
   const solarIrradianceControl = createRangeControl({
@@ -311,9 +281,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 4,
     step: 0.01,
-    value:
-      scattering?.solarIrradianceScale ??
-      viewer.scene.atmosphere.scattering.solarIrradianceScale,
+    value: viewer.scene.environment.atmosphere.scattering.solarIrradianceScale,
     format: (value) => value.toFixed(2),
   })
   const rayleighControl = createRangeControl({
@@ -322,9 +290,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 4,
     step: 0.01,
-    value:
-      scattering?.rayleighScatteringScale ??
-      viewer.scene.atmosphere.scattering.rayleighScatteringScale,
+    value: viewer.scene.environment.atmosphere.scattering.rayleighScatteringScale,
     format: (value) => value.toFixed(2),
   })
   const mieScatteringControl = createRangeControl({
@@ -333,9 +299,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 4,
     step: 0.01,
-    value:
-      scattering?.mieScatteringScale ??
-      viewer.scene.atmosphere.scattering.mieScatteringScale,
+    value: viewer.scene.environment.atmosphere.scattering.mieScatteringScale,
     format: (value) => value.toFixed(2),
   })
   const mieExtinctionControl = createRangeControl({
@@ -344,9 +308,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 4,
     step: 0.01,
-    value:
-      scattering?.mieExtinctionScale ??
-      viewer.scene.atmosphere.scattering.mieExtinctionScale,
+    value: viewer.scene.environment.atmosphere.scattering.mieExtinctionScale,
     format: (value) => value.toFixed(2),
   })
   const miePhaseControl = createRangeControl({
@@ -355,9 +317,7 @@ export function buildDebugSettingsControls(
     min: -0.99,
     max: 0.99,
     step: 0.01,
-    value:
-      scattering?.miePhaseFunctionG ??
-      viewer.scene.atmosphere.scattering.miePhaseFunctionG,
+    value: viewer.scene.environment.atmosphere.scattering.miePhaseFunctionG,
     format: (value) => value.toFixed(2),
   })
   const absorptionControl = createRangeControl({
@@ -366,9 +326,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 4,
     step: 0.01,
-    value:
-      scattering?.absorptionExtinctionScale ??
-      viewer.scene.atmosphere.scattering.absorptionExtinctionScale,
+    value: viewer.scene.environment.atmosphere.scattering.absorptionExtinctionScale,
     format: (value) => value.toFixed(2),
   })
   const groundAlbedoControl = createRangeControl({
@@ -377,8 +335,7 @@ export function buildDebugSettingsControls(
     min: 0,
     max: 1,
     step: 0.01,
-    value:
-      scattering?.groundAlbedo ?? viewer.scene.atmosphere.scattering.groundAlbedo,
+    value: viewer.scene.environment.atmosphere.scattering.groundAlbedo,
     format: (value) => value.toFixed(2),
   })
 
@@ -474,19 +431,15 @@ export function buildDebugSettingsControls(
     )
   )
 
-  const configuredToneMapping =
-    typeof postProcess?.toneMapping === "boolean" ? undefined : postProcess?.toneMapping
   const toneMappingEnabledToggle = createSwitchControl(
     "tone-mapping",
     "色调映射",
-    typeof postProcess?.toneMapping === "boolean"
-      ? postProcess.toneMapping
-      : configuredToneMapping?.enabled ?? viewer.postProcess.toneMapping.enabled
+    viewer.effects.toneMapping.enabled
   )
   const toneMappingModeControl = createSelectControl({
     id: "tone-mapping-mode",
     label: "色调映射算子",
-    value: configuredToneMapping?.mode ?? viewer.postProcess.toneMapping.mode,
+    value: viewer.effects.toneMapping.mode,
     options: TONE_MAPPING_MODES,
   })
   const exposureControl = createRangeControl({
@@ -495,7 +448,7 @@ export function buildDebugSettingsControls(
     min: 2,
     max: 14,
     step: 0.1,
-    value: configuredToneMapping?.exposure ?? viewer.postProcess.toneMapping.exposure,
+    value: viewer.effects.exposure.value,
     format: (value) => value.toFixed(1),
   })
   const resolutionControl = createRangeControl({
@@ -504,7 +457,7 @@ export function buildDebugSettingsControls(
     min: 0.5,
     max: 2,
     step: 0.05,
-    value: renderer?.resolutionScale ?? viewer.renderer.resolutionScale,
+    value: viewer.renderer.resolutionScale,
     format: (value) => `${value.toFixed(2)}x`,
   })
 

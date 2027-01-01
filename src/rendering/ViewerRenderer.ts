@@ -29,12 +29,48 @@ export class ViewerRenderer {
   ) {}
 
   /**
-   * Renderer 类型。
+   * 当前渲染后端类型（`'webgl' | 'webgpu'`）。只读，创建后不可更改。
    *
-   * Renderer type.
+   * Active rendering backend (`'webgl' | 'webgpu'`). Read-only after creation.
+   */
+  get backend(): ViewerRendererType {
+    return this.adapter.type
+  }
+
+  /**
+   * Renderer 类型（与 {@link backend} 同义，保留兼容过渡）。
+   *
+   * Renderer type (alias of {@link backend} kept for transition compatibility).
    */
   get type(): ViewerRendererType {
     return this.adapter.type
+  }
+
+  /**
+   * canvas 是否启用透明背景。创建期设置，运行时只读。
+   *
+   * Whether the canvas was created with a transparent background. Read-only at runtime.
+   */
+  get transparent(): boolean {
+    return this.adapter.transparent
+  }
+
+  /**
+   * 是否启用渲染器级抗锯齿（硬件 MSAA）。创建期设置，运行时只读。
+   *
+   * Whether renderer-level antialiasing (hardware MSAA) was requested at creation. Read-only at runtime.
+   */
+  get antialias(): boolean {
+    return this.adapter.antialias
+  }
+
+  /**
+   * 硬件多重采样数量。创建期设置，运行时只读。
+   *
+   * Hardware multisample count requested at creation. Read-only at runtime.
+   */
+  get samples(): number {
+    return this.adapter.samples
   }
 
   /**

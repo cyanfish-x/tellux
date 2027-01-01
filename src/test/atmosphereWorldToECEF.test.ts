@@ -1,9 +1,14 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 
-import { Scene } from '../Scene'
+import { createScene } from '../Scene'
 import { AtmosphereSettings } from '../scene/AtmosphereSettings'
-import { resolveViewerSceneOptions } from '../ViewerOptionsResolver'
+import {
+  createEnvironmentSettings,
+  getEnvironmentWorldToECEFMatrix,
+  setEnvironmentWorldToECEFMatrix
+} from '../scene/EnvironmentSettings'
+import { resolveViewerEnvironmentOptions, resolveViewerSceneOptions } from '../ViewerOptionsResolver'
 
 function createSettings(applyWorldToECEFMatrix = vi.fn()) {
   return new AtmosphereSettings(
@@ -63,22 +68,21 @@ describe('atmosphere world-to-ECEF facade', () => {
 
   it('forwards the copied matrix from Scene to the atmosphere applier', () => {
     const applyWorldToECEFMatrix = vi.fn()
-    const scene = new Scene(
-      resolveViewerSceneOptions(undefined),
-      vi.fn(),
-      vi.fn(),
-      vi.fn(),
-      vi.fn(),
-      vi.fn(),
-      applyWorldToECEFMatrix
+    const environment = createEnvironmentSettings(
+      resolveViewerEnvironmentOptions(undefined),
+      { applyWorldToECEFMatrix }
     )
+    const scene = createScene({ environment })
     const matrix = new THREE.Matrix4().makeTranslation(7, 8, 9)
 
-    scene.atmosphere.setWorldToECEFMatrix(matrix)
+    setEnvironmentWorldToECEFMatrix(scene.environment, matrix)
     matrix.identity()
 
     expect(applyWorldToECEFMatrix).toHaveBeenCalledOnce()
     expect(applyWorldToECEFMatrix.mock.calls[0]?.[0].equals(
+      new THREE.Matrix4().makeTranslation(7, 8, 9)
+    )).toBe(true)
+    expect(getEnvironmentWorldToECEFMatrix(scene.environment).equals(
       new THREE.Matrix4().makeTranslation(7, 8, 9)
     )).toBe(true)
   })

@@ -132,88 +132,92 @@ export function mountDebugSettingsPanel(
   }
 
   function applySmoothedControls(deltaTime: number) {
-    viewer.scene.atmosphere.sky.stars.intensity = smooth.starsIntensity.tick(deltaTime)
-    viewer.scene.atmosphere.sky.stars.pointSize = smooth.starsPointSize.tick(deltaTime)
-    viewer.scene.atmosphere.scattering.intensity =
+    const env = viewer.scene.environment
+    env.sky.stars.intensity = smooth.starsIntensity.tick(deltaTime)
+    env.sky.stars.pointSize = smooth.starsPointSize.tick(deltaTime)
+    env.atmosphere.scattering.intensity =
       smooth.atmosphereInscatterIntensity.tick(deltaTime)
-    viewer.scene.atmosphere.scattering.horizonRange = [
+    env.atmosphere.scattering.horizonRange = [
       smooth.horizonStart.tick(deltaTime),
       smooth.horizonEnd.tick(deltaTime),
     ]
-    viewer.scene.atmosphere.lighting.sunLightIntensity =
+    env.lighting.sun.intensity =
       smooth.sunLightIntensity.tick(deltaTime)
-    viewer.scene.atmosphere.lighting.skyLightIntensity =
+    env.lighting.sky.intensity =
       smooth.skyLightIntensity.tick(deltaTime)
-    viewer.scene.atmosphere.fallbackAmbientLight.intensity =
+    env.lighting.ambient.intensity =
       smooth.fallbackAmbientLightIntensity.tick(deltaTime)
-    viewer.scene.atmosphere.scattering.solarIrradianceScale =
+    env.atmosphere.scattering.solarIrradianceScale =
       smooth.solarIrradianceScale.tick(deltaTime)
-    viewer.scene.atmosphere.scattering.rayleighScatteringScale =
+    env.atmosphere.scattering.rayleighScatteringScale =
       smooth.rayleighScatteringScale.tick(deltaTime)
-    viewer.scene.atmosphere.scattering.mieScatteringScale =
+    env.atmosphere.scattering.mieScatteringScale =
       smooth.mieScatteringScale.tick(deltaTime)
-    viewer.scene.atmosphere.scattering.mieExtinctionScale =
+    env.atmosphere.scattering.mieExtinctionScale =
       smooth.mieExtinctionScale.tick(deltaTime)
-    viewer.scene.atmosphere.scattering.miePhaseFunctionG =
+    env.atmosphere.scattering.miePhaseFunctionG =
       smooth.miePhaseFunctionG.tick(deltaTime)
-    viewer.scene.atmosphere.scattering.absorptionExtinctionScale =
+    env.atmosphere.scattering.absorptionExtinctionScale =
       smooth.absorptionExtinctionScale.tick(deltaTime)
-    viewer.scene.atmosphere.scattering.groundAlbedo = smooth.groundAlbedo.tick(deltaTime)
-    viewer.scene.atmosphere.lighting.albedoScale = smooth.albedoScale.tick(deltaTime)
-    viewer.scene.atmosphere.sky.sunAngularRadius =
+    env.atmosphere.scattering.groundAlbedo = smooth.groundAlbedo.tick(deltaTime)
+    env.lighting.albedoScale = smooth.albedoScale.tick(deltaTime)
+    env.sky.sun.angularRadius =
       smooth.sunAngularRadius.tick(deltaTime)
-    viewer.scene.atmosphere.sky.moonAngularRadius =
+    env.sky.moon.angularRadius =
       smooth.moonAngularRadius.tick(deltaTime)
-    viewer.scene.atmosphere.sky.lunarRadianceScale =
+    env.sky.moon.radianceScale =
       smooth.lunarRadianceScale.tick(deltaTime)
-    viewer.scene.atmosphere.shadow.radius = smooth.shadowRadius.tick(deltaTime)
-    viewer.scene.clouds.coverage = smooth.cloudCoverage.tick(deltaTime)
-    viewer.scene.clouds.speed = smooth.cloudSpeed.tick(deltaTime)
-    viewer.scene.clouds.layer.altitude = smooth.cloudLayerAltitude.tick(deltaTime)
-    viewer.scene.clouds.layer.height = smooth.cloudLayerHeight.tick(deltaTime)
-    viewer.postProcess.toneMapping.exposure = smooth.toneMappingExposure.tick(deltaTime)
+    env.atmosphere.shadow.radius = smooth.shadowRadius.tick(deltaTime)
+    env.clouds.coverage = smooth.cloudCoverage.tick(deltaTime)
+    env.clouds.speed = smooth.cloudSpeed.tick(deltaTime)
+    env.clouds.layer.altitude = smooth.cloudLayerAltitude.tick(deltaTime)
+    env.clouds.layer.height = smooth.cloudLayerHeight.tick(deltaTime)
+    viewer.effects.exposure.value = smooth.toneMappingExposure.tick(deltaTime)
   }
 
   function updateStatus() {
+    const env = viewer.scene.environment
     status.textContent =
-      `云量 ${viewer.scene.clouds.coverage.toFixed(2)} / ` +
-      `散射 ${viewer.scene.atmosphere.scattering.intensity.toFixed(2)} / ` +
-      `曝光 ${viewer.postProcess.toneMapping.exposure.toFixed(1)}`
+      `云量 ${env.clouds.coverage.toFixed(2)} / ` +
+      `散射 ${env.atmosphere.scattering.intensity.toFixed(2)} / ` +
+      `曝光 ${viewer.effects.exposure.current.toFixed(1)}`
   }
 
   function applyControls() {
-    viewer.scene.atmosphere.show = skyToggle.input.checked
-    viewer.scene.atmosphere.sky.stars.show = starsToggle.input.checked
+    const env = viewer.scene.environment
+    const isWebGPU = viewer.renderer.backend === 'webgpu'
+    env.atmosphere.show = skyToggle.input.checked
+    env.sky.stars.show = starsToggle.input.checked
     smooth.starsIntensity.target = Number(starsIntensityControl.input.value)
     smooth.starsPointSize.target = Number(starsPointSizeControl.input.value)
-    viewer.scene.atmosphere.scattering.transmittance = transmittanceToggle.input.checked
-    viewer.scene.atmosphere.scattering.inscatter = nativeInscatterToggle.input.checked
+    env.atmosphere.scattering.transmittance = transmittanceToggle.input.checked
+    env.atmosphere.scattering.inscatter = nativeInscatterToggle.input.checked
     smooth.atmosphereInscatterIntensity.target = Number(
       inscatterIntensityControl.input.value
     )
-    viewer.scene.atmosphere.scattering.horizonBlend =
+    env.atmosphere.scattering.horizonBlend =
       inscatterHorizonToggle.input.checked
     smooth.horizonStart.target = Number(horizonStartControl.input.value)
     smooth.horizonEnd.target = Number(horizonEndControl.input.value)
-    viewer.scene.atmosphere.lighting.mode =
+    env.lighting.mode =
       lightingModeControl.input.value as AtmosphereLightingMode
-    viewer.scene.atmosphere.lighting.sunLight = sunLightToggle.input.checked
-    viewer.scene.atmosphere.lighting.skyLight = skyLightToggle.input.checked
+    env.lighting.sun.enabled = sunLightToggle.input.checked
+    env.lighting.sky.enabled = skyLightToggle.input.checked
     smooth.sunLightIntensity.target = Number(
       sunLightIntensityControl.input.value
     )
     smooth.skyLightIntensity.target = Number(
       skyLightIntensityControl.input.value
     )
-    viewer.scene.atmosphere.fallbackAmbientLight.enabled =
+    env.lighting.ambient.enabled =
       fallbackAmbientLightToggle.input.checked
     smooth.fallbackAmbientLightIntensity.target = Number(
       fallbackAmbientLightIntensityControl.input.value
     )
-    viewer.scene.atmosphere.sky.sun = sunDiscToggle.input.checked
-    viewer.scene.atmosphere.sky.moon = moonToggle.input.checked
-    viewer.scene.atmosphere.scattering.correctAltitude = correctAltitudeToggle.input.checked
-    viewer.scene.atmosphere.scattering.correctGeometricError =
+    env.sky.sun.show = sunDiscToggle.input.checked
+    env.sky.moon.show = moonToggle.input.checked
+    env.atmosphere.scattering.correctAltitude = correctAltitudeToggle.input.checked
+    env.atmosphere.scattering.correctGeometricError =
       correctGeometricToggle.input.checked
     smooth.solarIrradianceScale.target = Number(
       solarIrradianceControl.input.value
@@ -249,99 +253,30 @@ export function mountDebugSettingsPanel(
     smooth.shadowRadius.target = Number(
       shadowRadiusControl.input.value
     )
-    viewer.scene.atmosphere.shadow.sampleCount = Number(
+    env.atmosphere.shadow.sampleCount = Number(
       shadowSampleCountControl.input.value
     )
-    viewer.scene.clouds.show = cloudToggle.input.checked
+    if (!isWebGPU || !cloudToggle.input.checked) {
+      env.clouds.show = cloudToggle.input.checked
+    }
     smooth.cloudCoverage.target = Number(coverageControl.input.value)
     smooth.cloudSpeed.target = Number(cloudSpeedControl.input.value)
     smooth.cloudLayerAltitude.target = Number(cloudAltitudeControl.input.value)
     smooth.cloudLayerHeight.target = Number(cloudHeightControl.input.value)
-    viewer.postProcess.toneMapping.enabled = toneMappingEnabledToggle.input.checked
-    viewer.postProcess.toneMapping.mode = toneMappingModeControl.input.value as ToneMappingMode
+    viewer.effects.toneMapping.enabled = toneMappingEnabledToggle.input.checked
+    viewer.effects.toneMapping.mode = toneMappingModeControl.input.value as ToneMappingMode
     smooth.toneMappingExposure.target = Number(exposureControl.input.value)
     viewer.renderer.resolutionScale = Number(resolutionControl.input.value)
-    viewer.postProcess.lensFlare.enabled =
+    viewer.effects.lensFlare.enabled =
       lensFlareToggle.input.checked
-    viewer.postProcess.smaa.enabled = smaaToggle.input.checked
-    viewer.postProcess.taa.enabled = taaToggle.input.checked
-    viewer.postProcess.dithering.enabled =
-      ditheringToggle.input.checked
+    if (isWebGPU) {
+      viewer.effects.antiAliasing.mode = taaToggle.input.checked ? 'taa' : 'none'
+    } else {
+      viewer.effects.antiAliasing.mode = smaaToggle.input.checked ? 'smaa' : 'none'
+      viewer.effects.dithering.enabled = ditheringToggle.input.checked
+    }
     fpsHud.setVisible(fpsToggle.input.checked)
     saveStoredDebugSettings({
-      atmosphere: {
-        show: skyToggle.input.checked,
-        lighting: {
-          mode: lightingModeControl.input.value as AtmosphereLightingMode,
-          sunLight: sunLightToggle.input.checked,
-          skyLight: skyLightToggle.input.checked,
-          sunLightIntensity: Number(sunLightIntensityControl.input.value),
-          skyLightIntensity: Number(skyLightIntensityControl.input.value),
-          albedoScale: Number(albedoScaleControl.input.value)
-        },
-        scattering: {
-          intensity: Number(inscatterIntensityControl.input.value),
-          horizonBlend: inscatterHorizonToggle.input.checked,
-          horizonRange: [
-            Number(horizonStartControl.input.value),
-            Number(horizonEndControl.input.value)
-          ],
-          correctAltitude: correctAltitudeToggle.input.checked,
-          correctGeometricError: correctGeometricToggle.input.checked,
-          transmittance: transmittanceToggle.input.checked,
-          inscatter: nativeInscatterToggle.input.checked,
-          solarIrradianceScale: Number(solarIrradianceControl.input.value),
-          rayleighScatteringScale: Number(rayleighControl.input.value),
-          mieScatteringScale: Number(mieScatteringControl.input.value),
-          mieExtinctionScale: Number(mieExtinctionControl.input.value),
-          miePhaseFunctionG: Number(miePhaseControl.input.value),
-          absorptionExtinctionScale: Number(absorptionControl.input.value),
-          groundAlbedo: Number(groundAlbedoControl.input.value)
-        },
-        sky: {
-          stars: {
-            show: starsToggle.input.checked,
-            intensity: Number(starsIntensityControl.input.value),
-            pointSize: Number(starsPointSizeControl.input.value)
-          },
-          sun: sunDiscToggle.input.checked,
-          moon: moonToggle.input.checked,
-          sunAngularRadius: Number(sunAngularRadiusControl.input.value),
-          moonAngularRadius: Number(moonAngularRadiusControl.input.value),
-          lunarRadianceScale: Number(lunarRadianceScaleControl.input.value)
-        },
-        shadow: {
-          radius: Number(shadowRadiusControl.input.value),
-          sampleCount: Number(shadowSampleCountControl.input.value)
-        },
-        fallbackAmbientLight: {
-          enabled: fallbackAmbientLightToggle.input.checked,
-          intensity: Number(fallbackAmbientLightIntensityControl.input.value)
-        }
-      },
-      clouds: {
-        show: cloudToggle.input.checked,
-        coverage: Number(coverageControl.input.value),
-        speed: Number(cloudSpeedControl.input.value),
-        layer: {
-          altitude: Number(cloudAltitudeControl.input.value),
-          height: Number(cloudHeightControl.input.value)
-        }
-      },
-      postProcess: {
-        toneMapping: {
-          enabled: toneMappingEnabledToggle.input.checked,
-          mode: toneMappingModeControl.input.value as ToneMappingMode,
-          exposure: Number(exposureControl.input.value)
-        },
-        lensFlare: lensFlareToggle.input.checked,
-        smaa: smaaToggle.input.checked,
-        taa: taaToggle.input.checked,
-        dithering: ditheringToggle.input.checked
-      },
-      renderer: {
-        resolutionScale: Number(resolutionControl.input.value)
-      },
       showFps: fpsToggle.input.checked
     })
 

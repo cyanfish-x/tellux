@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { LayerManager, type ImageryLayerChange } from '../LayerManager'
+import { createLayerManager, type ImageryLayerChange } from '../LayerManager'
 
 describe('LayerManager imagery layer handle lifecycle', () => {
   it('deactivates a handle after it removes its layer', () => {
     const changes: ImageryLayerChange[] = []
-    const manager = new LayerManager([], (_layers, change) => {
+    const manager = createLayerManager([], (_layers, change) => {
       changes.push(change)
     })
     const layer = manager.add({
@@ -35,7 +35,7 @@ describe('LayerManager imagery layer handle lifecycle', () => {
 
   it('deactivates handles removed through the manager and removeAll', () => {
     const changes: ImageryLayerChange[] = []
-    const manager = new LayerManager([], (_layers, change) => {
+    const manager = createLayerManager([], (_layers, change) => {
       changes.push(change)
     })
     const first = manager.add({
@@ -67,7 +67,7 @@ describe('LayerManager imagery layer handle lifecycle', () => {
 
   it('prevents a stale handle from affecting a replacement with the same id', () => {
     const changes: ImageryLayerChange[] = []
-    const manager = new LayerManager([], (_layers, change) => {
+    const manager = createLayerManager([], (_layers, change) => {
       changes.push(change)
     })
     const stale = manager.add({

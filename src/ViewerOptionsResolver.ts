@@ -4,20 +4,29 @@ import type { ClockOptions } from './Clock'
 import type { SurfaceMaterialOptions } from './materials/materialMode'
 import type { ModelMaterialMode } from './models/GltfModelLayer'
 import type { ResolvedSceneOptions } from './Scene'
+import type { ResolvedEnvironmentOptions } from './scene/EnvironmentSettings'
 import type { ResolvedHighlightOptions, ResolvedPostProcessOptions } from './scene/SceneOptions'
 import { sceneValueNormalizers } from './scene/SceneValueNormalization'
+import { assertEnvironmentCapability } from './rendering/EnvironmentCapabilities'
+import type { PipelineBackend } from './types/pipeline'
 import type { LonLatHeight } from './types/spatial'
 import type {
   AtmosphereLightingMode,
+  EnvironmentLightSourceOptions,
+  EnvironmentOptions,
+  EnvironmentSkyMoonOptions,
+  EnvironmentSkySunOptions,
   SurfaceMaterialMode,
   ViewerAtmospherePhotometricOptions,
   ViewerAtmosphereStarsOptions,
   ViewerAutoExposureOptions,
   ViewerBloomOptions,
+  ViewerHighlightOptions,
   ViewerLensFlareOptions,
   ViewerOptions,
   ViewerPostProcessOptions,
   ViewerPostProcessStageOptions,
+  ViewerSceneOptions,
   ViewerSurfaceMaterialOptions,
   ViewerToneMappingOptions
 } from './types'
@@ -35,18 +44,159 @@ export function resolveViewerClockOptions(options: ViewerOptions): ClockOptions 
 
 export function resolveViewerCameraOptions(options: ViewerOptions['camera']) {
   return {
-    destination: options?.destination
-      ? readLonLatHeight(options.destination)
+    position: options?.position
+      ? readLonLatHeight(options.position)
       : { ...DEFAULT_CAMERA.destination } satisfies LonLatHeight,
-    orientation: {
-      heading: options?.orientation?.heading ?? DEFAULT_CAMERA.orientation.heading,
-      pitch: options?.orientation?.pitch ?? DEFAULT_CAMERA.orientation.pitch,
-      roll: options?.orientation?.roll ?? DEFAULT_CAMERA.orientation.roll
-    },
+    heading: options?.heading ?? DEFAULT_CAMERA.orientation.heading,
+    pitch: options?.pitch ?? DEFAULT_CAMERA.orientation.pitch,
+    roll: options?.roll ?? DEFAULT_CAMERA.orientation.roll,
     projection: {
       fov: options?.projection?.fov ?? DEFAULT_CAMERA.projection.fov,
       near: options?.projection?.near ?? DEFAULT_CAMERA.projection.near,
       far: options?.projection?.far ?? DEFAULT_CAMERA.projection.far
+    },
+    controls: {
+      enabled: options?.controls?.enabled ?? true,
+      enableDamping: options?.controls?.enableDamping ?? true,
+      dampingFactor: options?.controls?.dampingFactor,
+      minDistance: options?.controls?.minDistance,
+      maxDistance: options?.controls?.maxDistance,
+      minPitch: options?.controls?.minPitch,
+      maxPitch: options?.controls?.maxPitch,
+      rotationSpeed: options?.controls?.rotationSpeed,
+      zoomSpeed: options?.controls?.zoomSpeed
+    },
+    allowUnderground: options?.allowUnderground ?? false
+  }
+}
+
+export function resolveViewerEnvironmentOptions(
+  options: EnvironmentOptions | undefined,
+  backend?: PipelineBackend
+): ResolvedEnvironmentOptions {
+  const normalize = sceneValueNormalizers
+  const atmosphereShow = options?.atmosphere?.show ?? true
+  const cloudsShowExplicit = options?.clouds?.show
+
+  if (backend) {
+    assertEnvironmentCapability(backend, 'atmosphere', options?.atmosphere?.show)
+    assertEnvironmentCapability(backend, 'clouds', cloudsShowExplicit)
+  }
+
+  const sunSky = resolveSkySunOptions(options?.sky?.sun)
+  const moonSky = resolveSkyMoonOptions(options?.sky?.moon)
+  const stars = resolveStarsOptions(options?.sky?.stars)
+  const groundShow =
+    typeof options?.sky?.ground === 'boolean'
+      ? options.sky.ground
+      : options?.sky?.ground?.show ?? true
+
+  const sunLighting = resolveLightSourceOptions(options?.lighting?.sun, true, 1)
+  const skyLighting = resolveLightSourceOptions(options?.lighting?.sky, true, 1)
+  const ambientLighting = resolveLightSourceOptions(options?.lighting?.ambient, true, 0.5)
+
+  return {
+    atmosphere: {
+      show: atmosphereShow,
+      scattering: {
+        transmittance: options?.atmosphere?.scattering?.transmittance ?? true,
+        inscatter: options?.atmosphere?.scattering?.inscatter ?? true,
+        intensity: normalize.inscatterIntensity(
+          options?.atmosphere?.scattering?.intensity ?? 0.6
+        ),
+        horizonBlend: options?.atmosphere?.scattering?.horizonBlend ?? true,
+        horizonRange: normalize.inscatterHorizonRange(
+          options?.atmosphere?.scattering?.horizonRange ?? [0, 0.6]
+        ),
+        correctAltitude: options?.atmosphere?.scattering?.correctAltitude ?? true,
+        correctGeometricError: options?.atmosphere?.scattering?.correctGeometricError ?? true,
+        solarIrradianceScale: normalize.solarIrradianceScale(
+          options?.atmosphere?.scattering?.solarIrradianceScale ?? 1
+        ),
+        rayleighScatteringScale: normalize.rayleighScatteringScale(
+          options?.atmosphere?.scattering?.rayleighScatteringScale ?? 1
+        ),
+        mieScatteringScale: normalize.mieScatteringScale(
+          options?.atmosphere?.scattering?.mieScatteringScale ?? 1
+        ),
+        mieExtinctionScale: normalize.mieExtinctionScale(
+          options?.atmosphere?.scattering?.mieExtinctionScale ?? 1
+        ),
+        miePhaseFunctionG: normalize.miePhaseFunctionG(
+          options?.atmosphere?.scattering?.miePhaseFunctionG ?? 0.8
+        ),
+        absorptionExtinctionScale: normalize.absorptionExtinctionScale(
+          options?.atmosphere?.scattering?.absorptionExtinctionScale ?? 1
+        ),
+        groundAlbedo: normalize.groundAlbedo(
+          options?.atmosphere?.scattering?.groundAlbedo ?? 0.1
+        )
+      },
+      shadow: {
+        radius: normalize.shadowRadius(options?.atmosphere?.shadow?.radius ?? 3),
+        sampleCount: normalize.shadowSampleCount(
+          options?.atmosphere?.shadow?.sampleCount ?? 8
+        )
+      }
+    },
+    sky: {
+      show: options?.sky?.show ?? true,
+      sun: sunSky,
+      moon: moonSky,
+      stars,
+      ground: { show: groundShow }
+    },
+    lighting: {
+      mode: options?.lighting?.mode ?? 'post-process',
+      albedoScale: normalize.albedoScale(options?.lighting?.albedoScale ?? 1),
+      sun: {
+        enabled: sunLighting.enabled,
+        intensity: normalize.sunLightIntensity(sunLighting.intensity)
+      },
+      sky: {
+        enabled: skyLighting.enabled,
+        intensity: normalize.skyLightIntensity(skyLighting.intensity)
+      },
+      ambient: {
+        enabled: ambientLighting.enabled,
+        intensity: normalize.fallbackAmbientLightIntensity(ambientLighting.intensity)
+      },
+      night: {
+        enabled: options?.lighting?.night?.enabled ?? false,
+        moonLight: options?.lighting?.night?.moonLight ?? true,
+        ambientLight: options?.lighting?.night?.ambientLight ?? true,
+        color: options?.lighting?.night?.color ?? 0x9bbcff,
+        moonLightIntensity: normalize.moonLightIntensity(
+          options?.lighting?.night?.moonLightIntensity ?? 0.18
+        ),
+        ambientIntensity: normalize.nightAmbientIntensity(
+          options?.lighting?.night?.ambientIntensity ?? 0.08
+        ),
+        useMoonPhase: options?.lighting?.night?.useMoonPhase ?? true,
+        transitionRange: normalize.nightTransitionRange(
+          options?.lighting?.night?.transitionRange ?? [-0.08, 0.05]
+        )
+      },
+      photometric: resolvePhotometricOptions(options?.lighting?.photometric)
+    },
+    clouds: {
+      show: cloudsShowExplicit ?? (backend === 'webgpu' ? false : true),
+      quality: options?.clouds?.quality,
+      lightShafts: options?.clouds?.lightShafts ?? true,
+      coverage: normalize.cloudCoverage(options?.clouds?.coverage ?? 0.3),
+      speed: normalize.cloudSpeed(options?.clouds?.speed ?? 0.001),
+      layer: {
+        altitude: normalize.cloudLayerAltitude(options?.clouds?.layer?.altitude ?? 1500),
+        height: normalize.cloudLayerHeight(options?.clouds?.layer?.height ?? 650)
+      },
+      look: {
+        detail: options?.clouds?.look?.detail ?? true,
+        turbulence: options?.clouds?.look?.turbulence ?? true,
+        haze: options?.clouds?.look?.haze ?? true
+      },
+      shadow: {
+        quality: normalize.cloudShadowQuality(options?.clouds?.shadow?.quality)
+      }
     }
   }
 }
@@ -55,7 +205,7 @@ export function resolveViewerResolutionScale(options: ViewerOptions) {
   return options.renderer?.resolutionScale ?? Math.min(window.devicePixelRatio, 2)
 }
 
-export function resolveViewerSceneOptions(options: ViewerOptions['scene']): ResolvedSceneOptions {
+export function resolveViewerSceneOptions(options: ViewerSceneOptions | undefined): ResolvedSceneOptions {
   const atmosphereLightingMode = options?.atmosphere?.lighting?.mode ?? 'post-process'
   const normalize = sceneValueNormalizers
   const stars = resolveStarsOptions(options?.atmosphere?.sky?.stars)
@@ -196,7 +346,7 @@ export function resolveViewerPostProcessOptions(
 }
 
 export function resolveViewerHighlightOptions(
-  options: ViewerOptions['highlighter']
+  options: ViewerHighlightOptions | undefined
 ): ResolvedHighlightOptions {
   return {
     outline: {
@@ -245,6 +395,51 @@ export function resolveSceneContentMaterialMode(
 
 export function resolveModelMaterialMode(atmosphereLightingMode: AtmosphereLightingMode): ModelMaterialMode {
   return atmosphereLightingMode === 'post-process' ? 'basic' : 'standard'
+}
+
+function resolveSkySunOptions(
+  options: boolean | EnvironmentSkySunOptions | undefined
+): ResolvedEnvironmentOptions['sky']['sun'] {
+  const normalize = sceneValueNormalizers
+  if (typeof options === 'boolean') {
+    return { show: options, angularRadius: normalize.sunAngularRadius(0.004675) }
+  }
+  return {
+    show: options?.show ?? true,
+    angularRadius: normalize.sunAngularRadius(options?.angularRadius ?? 0.004675)
+  }
+}
+
+function resolveSkyMoonOptions(
+  options: boolean | EnvironmentSkyMoonOptions | undefined
+): ResolvedEnvironmentOptions['sky']['moon'] {
+  const normalize = sceneValueNormalizers
+  if (typeof options === 'boolean') {
+    return {
+      show: options,
+      angularRadius: normalize.moonAngularRadius(0.0045),
+      radianceScale: normalize.lunarRadianceScale(1)
+    }
+  }
+  return {
+    show: options?.show ?? true,
+    angularRadius: normalize.moonAngularRadius(options?.angularRadius ?? 0.0045),
+    radianceScale: normalize.lunarRadianceScale(options?.radianceScale ?? 1)
+  }
+}
+
+function resolveLightSourceOptions(
+  options: boolean | EnvironmentLightSourceOptions | undefined,
+  defaultEnabled: boolean,
+  defaultIntensity: number
+): { enabled: boolean; intensity: number } {
+  if (typeof options === 'boolean') {
+    return { enabled: options, intensity: defaultIntensity }
+  }
+  return {
+    enabled: options?.enabled ?? defaultEnabled,
+    intensity: options?.intensity ?? defaultIntensity
+  }
 }
 
 function resolveStarsOptions(
