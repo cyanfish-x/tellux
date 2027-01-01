@@ -408,15 +408,22 @@ export class EnvironmentAtmosphereSettings {
   /** 大气阴影设置。Atmospheric shadow settings. */
   readonly shadow: EnvironmentAtmosphereShadowSettings
   private readonly visibility: SceneToggle
+  private readonly worldToECEFSetter: (matrix: THREE.Matrix4 | null) => void
+  private readonly worldToECEFGetter: (target?: THREE.Matrix4) => THREE.Matrix4
 
   constructor(
     state: ResolvedEnvironmentOptions['atmosphere'],
     onStateChange: () => void,
-    onEffectsChange: () => void
+    onEffectsChange: () => void,
+    worldToECEFSetter: (matrix: THREE.Matrix4 | null) => void = () => {},
+    worldToECEFGetter: (target?: THREE.Matrix4) => THREE.Matrix4 = (target = new THREE.Matrix4()) =>
+      target.identity()
   ) {
     this.visibility = new SceneToggle(state.show, onEffectsChange)
     this.scattering = new EnvironmentScatteringSettings(state.scattering, onStateChange)
     this.shadow = new EnvironmentAtmosphereShadowSettings(state.shadow, onStateChange)
+    this.worldToECEFSetter = worldToECEFSetter
+    this.worldToECEFGetter = worldToECEFGetter
   }
 
   /** 大气天空与空气透视是否显示。Whether atmospheric sky and aerial perspective are shown. */
@@ -426,6 +433,27 @@ export class EnvironmentAtmosphereSettings {
 
   set show(value: boolean) {
     this.visibility.show = value
+  }
+
+  /**
+   * 设置场景世界坐标到 ECEF 地球坐标系的变换矩阵（用于无球局部场景的大气对齐）。
+   * 传 `null` 或单位阵可恢复默认 ECEF 世界系。
+   *
+   * Sets the transform matrix from scene world space to ECEF coordinates (used
+   * to align atmosphere in non-globe local scenes). Pass `null` or an identity
+   * matrix to restore the default ECEF world frame.
+   */
+  setWorldToECEFMatrix(matrix: THREE.Matrix4 | null): void {
+    this.worldToECEFSetter(matrix)
+  }
+
+  /**
+   * 获取当前世界坐标到 ECEF 地球坐标系的变换矩阵副本。
+   *
+   * Returns a copy of the active world-to-ECEF transform matrix.
+   */
+  getWorldToECEFMatrix(target = new THREE.Matrix4()): THREE.Matrix4 {
+    return this.worldToECEFGetter(target)
   }
 }
 
@@ -1173,10 +1201,23 @@ export class EnvironmentSettings {
       applyCloudsState(this.buildCloudsRuntimeState())
     }
 
+    const setWorldToECEFMatrix = (matrix: THREE.Matrix4 | null) => {
+      if (matrix) {
+        this.worldToECEFMatrix.copy(matrix)
+      } else {
+        this.worldToECEFMatrix.identity()
+      }
+      applyWorldToECEFMatrix(this.worldToECEFMatrix)
+    }
+    const getWorldToECEFMatrix = (target = new THREE.Matrix4()) =>
+      target.copy(this.worldToECEFMatrix)
+
     this.atmosphere = new EnvironmentAtmosphereSettings(
       state.atmosphere,
       applyAtmosphere,
-      onEffectsChange
+      onEffectsChange,
+      setWorldToECEFMatrix,
+      getWorldToECEFMatrix
     )
     this.sky = new EnvironmentSkySettings(
       state.sky,
@@ -1226,10 +1267,9 @@ export class EnvironmentSettings {
       getAtmosphereRuntimeState: () => this.buildAtmosphereRuntimeState(),
       getCloudsRuntimeState: () => this.buildCloudsRuntimeState(),
       setWorldToECEFMatrix: (matrix: THREE.Matrix4) => {
-        this.worldToECEFMatrix.copy(matrix)
-        applyWorldToECEFMatrix(this.worldToECEFMatrix)
+        setWorldToECEFMatrix(matrix)
       },
-      getWorldToECEFMatrix: (target = new THREE.Matrix4()) => target.copy(this.worldToECEFMatrix)
+      getWorldToECEFMatrix
     })
   }
 
