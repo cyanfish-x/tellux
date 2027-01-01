@@ -20,7 +20,6 @@ import {
   Timeline,
   SpringControl,
   Terrain,
-  TelluxGlobeControls,
   preloadFontMsdfAtlas,
   setMsdfAtlasForFont,
   disposeGlyphAtlases,
@@ -30,13 +29,91 @@ import {
   Viewer,
   ViewerRenderer
 } from './Viewer'
-import { RTCAutoUniforms } from './rendering/RTCAutoUniforms'
-import {
-  applyRTCInstancing,
-  setRTCMatrixAt
-} from './rendering/applyRTCInstancing'
+import { Anchor } from './space/Anchor'
+import { AnchorManager } from './space/AnchorManager'
+import { Coordinates } from './space/Coordinates'
+import { EffectsSettings } from './scene/EffectsSettings'
+import { EnvironmentSettings } from './scene/EnvironmentSettings'
+import { UnsupportedCapabilityError } from './rendering/EnvironmentCapabilities'
+import { PipelineManager } from './rendering/PipelineManager'
 
-export { RTCAutoUniforms, applyRTCInstancing, setRTCMatrixAt }
+export {
+  Anchor,
+  AnchorManager,
+  Coordinates,
+  EffectsSettings,
+  EnvironmentSettings,
+  PipelineManager,
+  UnsupportedCapabilityError
+}
+
+export type {
+  AnchorLightingMode
+} from './space/Anchor'
+export type {
+  AnchorManagerAddOptions
+} from './space/AnchorManager'
+export type {
+  FrameOptions
+} from './space/Coordinates'
+export type {
+  GeoFrameScaleInput
+} from './space/geoFrame'
+export type {
+  EffectsOptions
+} from './scene/EffectsSettings'
+export type {
+  Collection,
+  Loadable,
+  LoadableStatus,
+  ResourceHandle,
+  StreamingResource,
+  StreamingWaitOptions
+} from './lifecycle/ResourceLifecycle'
+export type {
+  AntiAliasingMode,
+  PipelineInspection,
+  PipelinePhase,
+  PipelineResource,
+  PipelineStageCollection,
+  PipelineStageErrorEvent,
+  PipelineStageHandle,
+  PipelineStageOptions
+} from './types/pipeline'
+export type {
+  ViewerMouseEventV2
+} from './controls/ViewerInteractionManager'
+export type {
+  EnvironmentOptions,
+  EventListenerOptions,
+  FlyToHandleKind,
+  FlyToHandleOptions,
+  FlyToViewOptions,
+  GlobeTileLoadingOptions,
+  PickLayerV2,
+  PickOptionsV2,
+  PickResult,
+  Unsubscribe,
+  ViewerDestroyEvent,
+  ViewerErrorEvent,
+  ViewerErrorStage,
+  ViewerFirstRenderEvent,
+  ViewerFrameEvent,
+  ViewerLifecycleEventMap,
+  ViewerMilestone,
+  ViewerPostRenderEvent,
+  ViewerPostUpdateEvent,
+  ViewerPreRenderEvent,
+  ViewerPreUpdateEvent,
+  ViewerResourcesSnapshot,
+  ViewerWaitOptions,
+  WidgetVisibilityFacade
+} from './types'
+export type {
+  ViewerAllEventListener,
+  ViewerAllEventMap
+} from './Viewer'
+
 export type {
   ClockChangeEvent,
   ClockChangeReason,
@@ -69,19 +146,9 @@ export {
   disposeGlyphAtlases,
   loadMsdfAtlas,
   disposeMsdfAtlas,
-  PositionPipeline,
   Scene,
   SceneTilesetCollection,
-  HismCluster,
-  HismPickMarker,
   collectHismRuntimeStats,
-  createInstancedVegetationPipeline,
-  createRTCPositionPipeline,
-  createRTCPositionStage,
-  createWindSwayLeavesMaterial,
-  createWindSwayStage,
-  createWindSwayUniforms,
-  hasTelluxPositionPipeline,
   AtmosphereLightingMode,
   DEFAULT_POINT_CLOUD_SHADING,
   resolvePointCloudShading,
@@ -89,7 +156,6 @@ export {
   Timeline,
   SpringControl,
   Terrain,
-  TelluxGlobeControls,
   Viewer,
   ViewerRenderer,
   type CameraDestination,
@@ -158,12 +224,6 @@ export {
   type HismLayerRuntimeStats,
   type HismManagerOptions,
   type HismApplyInstanceMatrix,
-  type PositionPipelineApplyOptions,
-  type PositionPipelineComposeOptions,
-  type PositionPipelineStage,
-  type PositionPipelineStageContext,
-  type WindSwayLeavesMaterialOptions,
-  type WindSwayUniformValues,
   type ImageryLayerOptions,
   type ImageryLayerSourceOptions,
   type ImageryLayerStyleOptions,
@@ -252,6 +312,7 @@ export {
   type WMTSTileMatrix,
   type XYZImagerySourceOptions
 } from './Viewer'
+export type { CameraView, CameraViewOptions } from './Camera'
 export { telluxAssetFileNames, telluxAssetUrls, type TelluxAssetName } from './assets'
 
 /**
@@ -271,12 +332,13 @@ const tellux = {
   Globe,
   Terrain,
   ViewerRenderer,
+  Anchor,
+  AnchorManager,
+  Coordinates,
+  PipelineManager,
   DebugSettingsPanel,
   Timeline,
   SpringControl,
-  RTCAutoUniforms,
-  applyRTCInstancing,
-  setRTCMatrixAt,
   preloadFontMsdfAtlas,
   setMsdfAtlasForFont,
   disposeGlyphAtlases,

@@ -184,32 +184,7 @@ export type { MsdfAtlas, MsdfAtlasData, MsdfGlyphMetrics } from './entities/Msdf
 export { loadMsdfAtlas, disposeMsdfAtlas } from './entities/MsdfAtlasLoader'
 export { EntityManager } from './entities/EntityManager'
 export { HighlightManager } from './highlight'
-export { HismManager, type HismManagerOptions } from './hism'
-export {
-  PositionPipeline,
-  HismCluster,
-  HismPickMarker,
-  createInstancedVegetationPipeline,
-  createRTCPositionPipeline,
-  createRTCPositionStage,
-  createWindSwayLeavesMaterial,
-  createWindSwayStage,
-  createWindSwayUniforms,
-  collectHismRuntimeStats,
-  hasTelluxPositionPipeline,
-  TELLUX_POSITION_PIPELINE_KEY,
-  RTC_POSITION_STAGE_NAME,
-  RTC_POSITION_STAGE_ORDER,
-  WIND_SWAY_STAGE_NAME,
-  WIND_SWAY_STAGE_ORDER,
-  type PositionPipelineStage,
-  type PositionPipelineStageContext,
-  type PositionPipelineStagePhase,
-  type PositionPipelineApplyOptions,
-  type PositionPipelineComposeOptions,
-  type WindSwayLeavesMaterialOptions,
-  type WindSwayUniformValues
-} from './hism'
+export { HismManager, collectHismRuntimeStats, type HismManagerOptions } from './hism'
 export { ImageryLayer, LayerManager } from './LayerManager'
 export { Globe } from './Globe'
 export { Terrain } from './Terrain'
@@ -217,7 +192,6 @@ export { Scene } from './Scene'
 export { SceneTilesetCollection } from './tiles/SceneTilesetCollection'
 export { ModelManager } from './models/ModelManager'
 export { ViewerRenderer } from './rendering/ViewerRenderer'
-export { TelluxGlobeControls } from './controls/TelluxGlobeControls'
 export type { ViewerControls } from './controls/ViewerControls'
 export { SpringControl, type SpringControlOptions } from './SpringControl'
 export { telluxConfig, type TelluxConfig } from './config'

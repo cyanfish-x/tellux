@@ -71,7 +71,8 @@ export default defineConfig({
     lib: {
       entry: {
         index: 'src/index.ts',
-        assets: 'src/assets.ts'
+        assets: 'src/assets.ts',
+        three: 'src/three.ts'
       },
       formats: ['es'],
       fileName: (_format, entryName) => `${entryName}.js`

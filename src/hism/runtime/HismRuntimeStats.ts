@@ -1,5 +1,13 @@
-import type { HismLayerImpl } from '../core/HismLayer'
-import type { HismRuntimeStats } from '../../types/hism'
+import { getHismLayerRuntimeStats } from '../core/HismLayer'
+import type {
+  HismLayer,
+  HismLayerRuntimeStats,
+  HismRuntimeStats
+} from '../../types/hism'
+
+interface RuntimeStatsProvider {
+  collectRuntimeStats?: () => HismLayerRuntimeStats
+}
 
 export function createEmptyHismRuntimeStats(): HismRuntimeStats {
   return {
@@ -19,7 +27,7 @@ export function createEmptyHismRuntimeStats(): HismRuntimeStats {
  * Aggregates HISM runtime statistics for demos and performance panels.
  */
 export function collectHismRuntimeStats(
-  layers: Iterable<HismLayerImpl>
+  layers: Iterable<HismLayer>
 ): HismRuntimeStats {
   const stats = createEmptyHismRuntimeStats()
 
@@ -28,7 +36,13 @@ export function collectHismRuntimeStats(
     stats.totalInstances += layer.instanceCount
     stats.visibleInstances += layer.visibleInstanceCount
 
-    const layerStats = layer.collectRuntimeStats()
+    const layerStats =
+      getHismLayerRuntimeStats(layer) ??
+      (typeof (layer as RuntimeStatsProvider).collectRuntimeStats === 'function'
+        ? (layer as RuntimeStatsProvider).collectRuntimeStats!()
+        : null)
+    if (!layerStats) continue
+
     stats.clusterCount += layerStats.clusterCount
     stats.visibleClusters += layerStats.visibleClusters
     stats.drawCalls += layerStats.drawCalls

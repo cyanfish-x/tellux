@@ -23,6 +23,22 @@ import type { HismPickTraversalStats } from '../runtime/HismPickMetrics'
 
 const DEFAULT_CLUSTER_CELL_SIZE_METERS = 512
 const cameraPositionScratch = new THREE.Vector3()
+const layerRuntimeStatsCollectors = new WeakMap<
+  HismLayer,
+  () => HismLayerRuntimeStats
+>()
+
+/**
+ * 读取指定 {@link HismLayer} 的内部运行时统计（包内 WeakMap 侧表，避免公开 `HismLayerImpl`）。
+ *
+ * Reads runtime stats for a {@link HismLayer} via a package-internal WeakMap
+ * side table without exposing `HismLayerImpl`.
+ */
+export function getHismLayerRuntimeStats(
+  layer: HismLayer
+): HismLayerRuntimeStats | null {
+  return layerRuntimeStatsCollectors.get(layer)?.() ?? null
+}
 
 export interface HismLayerInternalOptions extends AddHismLayerOptions {
   id: string
@@ -57,6 +73,7 @@ export class HismLayerImpl implements HismLayer {
     this.instanceCount = options.instances.length
     this.ready = this.loadable.ready
     this.root.visible = this.isShown
+    layerRuntimeStatsCollectors.set(this, () => this.collectRuntimeStats())
 
     if (!options.archetypes) {
       this.root.visible = false

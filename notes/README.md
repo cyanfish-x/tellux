@@ -25,7 +25,7 @@
 | --- | --- | --- |
 | 调整模块职责、装配或销毁 | [项目架构](architecture/项目架构.md) | 涉及具体渲染、采样或状态所有权时读对应专题 |
 | 实施 Viewer 统一事件与首次画面生命周期 | [生命周期实施计划](decisions/Viewer生命周期与统一事件实施计划.md) | 2026-10-10 已确认设计、尚未实现；含首页与云贴图优化的换电脑接续记录 |
-| 继续下一代公共 API 设计 | [换机交接](proposals/tellux-api-handoff.md) · [V2 评审稿](proposals/tellux-api-design-v2.md) | 先讨论 Anchor 轴向与光照。尚未冻结或实施，原始设想见 [V1 归档](archive/tellux-api-design-v1.md) |
+| 继续或复核下一代公共 API 设计 | [0005 V2 公共 API ADR](decisions/0005-v2-public-api.md) · [V2 设计稿](proposals/tellux-api-design-v2.md) | 架构、D1–D5、`tellux/three` 子入口与 L1–L4 门禁已落地（P8 收口）；P9 文档/示例同步与发版版本号另行审批。交接见 [换机交接](proposals/tellux-api-handoff.md)，原始设想见 [V1 归档](archive/tellux-api-design-v1.md) |
 | 使用或修改公开 API | [0.3 迁移指南](../docs/guide/migration-0.3.md)、[API 文档](../docs/api/viewer.md) | 要理解舍弃旧 API 的理由时读 [稳定公开面设计背景](decisions/API稳定版设计决策.md) |
 | 修改时间、Timeline 或昼夜联动 | [Clock 决策](decisions/Clock统一场景时钟.md) | 光照问题继续读 [光照指南](../docs/guide/lighting.md) 与下方渲染决策 |
 | 排查高度结果、最高细节或卡顿 | [采样实现链路](architecture/sampleHeightMostDetailed实现链路.md) | 调度问题读 [采样抢占渲染](engineering/高度采样更新抢占渲染循环坑点.md) |
