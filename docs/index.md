@@ -15,20 +15,20 @@ hero:
 
 features:
   - title: 地球与相机
-    details: 使用经纬高、heading、pitch、roll 组织视角，并提供飞行定位、拾取和高度采样能力。
-  - title: 地形、影像和 3D Tiles
-    details: 支持 Cesium quantized-mesh terrain、XYZ、WMS、WMTS、GeoJSON、MVT 和独立 3D Tiles 场景。
-  - title: 实体绘制
-    details: 在地球上绘制点、折线、多边形，以及屏幕空间图标与文字标注；可贴地、可拉伸，并参与拾取与半透明合成。
-  - title: 大气、云和后处理
-    details: 集成 Takram geospatial 生态中的大气、体积云、光照和后处理效果。
+    details: 通过 Viewer.create 异步初始化，使用 camera 经纬高与姿态角控制视角，并通过 coordinates 处理地理、世界与屏幕坐标转换。
+  - title: 地形、影像与 3D Tiles
+    details: 在 scene 下统一管理 globe / terrain、overlays、tilesets、models、entities、instances 与局部锚点 anchors。
+  - title: 显式交互与高亮
+    details: 鼠标事件保持零隐式拾取，按需调用 pick、pickAll 与 pickPosition，并通过 highlight 管理描边与叠加高亮。
+  - title: 环境、画面效果与管线
+    details: 通过 scene.environment 配置大气、天空、光照与体积云，通过 effects 调整内置画面效果，通过 pipeline 扩展双后端线性 HDR 阶段。
 ---
 
 ## 文档定位
 
-Tellux 文档面向库使用者，提供从初始化 Viewer 到加载真实地理数据的完整路径。
+Tellux 文档面向库使用者，提供从 `Viewer.create` 初始化到加载真实地理数据与扩展渲染管线的完整路径。
 
-- **指南** 解释常见工作流和推荐写法，建议按「快速开始 → Viewer 基础 → 相机控制 → 交互与拾取 → 地形与影像 → 3D Tiles → 实体绘制 → 坐标系与自定义对象 → 光照 → 大气效果 → 数据源」的顺序阅读。
-- **API 文档** 记录公开 TypeScript API 的参数、返回值和生命周期。
+- **指南** 解释常见工作流和推荐写法，建议按「快速开始 → 迁移到 V2 API → Viewer 基础 → 相机控制 → 交互与拾取 → 高亮 → 地形与影像 → 3D Tiles → 实体绘制 → 坐标系与自定义对象 → 光照 → 大气、云与画面效果 → 数据源」的顺序阅读。
+- **API 文档** 记录公开 TypeScript API 的参数、返回值、子入口（`tellux` / `tellux/assets` / `tellux/three`）与生命周期。
 - **能力参考** 汇总底层依赖能力，帮助判断 Tellux 当前封装到什么程度。
 - **能力边界** 集中说明当前版本的限制和不支持的场景，选型和排查前建议先看。

@@ -88,6 +88,7 @@ export default ({ command }: ConfigEnv) => defineConfig({
         text: '指南',
         items: [
           { text: '快速开始', link: '/guide/getting-started' },
+          { text: '迁移到 V2 API', link: '/guide/migration-v2' },
           { text: '从 0.2 迁移到 0.3', link: '/guide/migration-0.3' },
           { text: 'Viewer 基础', link: '/guide/viewer' },
           { text: '相机控制', link: '/guide/camera' },

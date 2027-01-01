@@ -32,22 +32,61 @@ npm install tellux three 3d-tiles-renderer @takram/three-geospatial @takram/thre
 npm install @mapbox/vector-tile pbf
 ```
 
+### 最小示例
+
+```ts
+import { Viewer } from 'tellux'
+
+const viewer = await Viewer.create('viewer', {
+  scene: {
+    environment: {
+      atmosphere: { show: true },
+      lighting: { mode: 'light-source' },
+      clouds: { show: false }
+    },
+    overlays: [
+      {
+        id: 'base',
+        source: { type: 'xyz', url: 'https://example.com/imagery/{z}/{x}/{y}.png', levels: 19 }
+      }
+    ]
+  },
+  camera: {
+    position: [121.4737, 31.2304, 1500],
+    pitch: -30
+  },
+  clock: {
+    currentTime: new Date('2026-09-01T04:00:00Z'),
+    shouldAnimate: false
+  }
+})
+
+await viewer.when('firstRender')
+```
+
+高级原生 Three.js 互操作、RTC、`PositionPipeline` 与 HISM 植被/风吹材质工具位于 `tellux/three` 子入口：
+
+```ts
+import { createWindSwayLeavesMaterial, applyRTCInstancing } from 'tellux/three'
+```
+
 ### 继续学习
 
-- 查看[快速开始](https://tellux.cyanfish.site/docs/guide/getting-started)，了解 Draco 解码器、资源路径和 Viewer 生命周期。 
-- 阅读[指南](https://tellux.cyanfish.site/docs/guide/viewer)，配置相机、交互、地形、影像、3D Tiles、模型、实体、大气和后处理。 
-- 在 [Sandcastle](https://tellux.cyanfish.site/sandcastle.html) 中浏览并编辑可运行示例。 普通功能示例预设了镜头所在地的白天时间，可通过 `clock.currentTime` 调整。
-- 查看 [API 参考](https://tellux.cyanfish.site/docs/api/viewer) 与 [类型参考](https://tellux.cyanfish.site/docs/api/types)。 
+- 查看[快速开始](https://tellux.cyanfish.site/docs/guide/getting-started)，了解 Draco 解码器、实例资源路径 `resources` 与 Viewer 生命周期。
+- 从旧版本升级？请阅读 [V2 迁移指南](https://tellux.cyanfish.site/docs/guide/migration-v2)。
+- 阅读[指南](https://tellux.cyanfish.site/docs/guide/viewer)，配置相机、交互、地形、影像、3D Tiles、模型、实体、锚点、大气、画面效果与自定义管线。
+- 在 [Sandcastle](https://tellux.cyanfish.site/sandcastle.html) 中浏览并编辑可运行示例。普通功能示例预设了镜头所在地的白天时间，可通过 `clock.currentTime` 调整。
+- 查看 [API 参考](https://tellux.cyanfish.site/docs/api/viewer) 与 [类型参考](https://tellux.cyanfish.site/docs/api/types)。
 - 希望参与开发？请阅读[贡献指南](CONTRIBUTING.md)，然后提交 Issue 或 Pull Request；提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)。
 
 ## ✨ 特性
 
-- **Terrain & Imagery**：支持 Cesium Quantized Mesh 和天地图 swdx 地形、XYZ、WMS、WMTS、Cesium Ion 影像，以及 GeoJSON、MVT 贴地矢量图层。地形上的最高层级 XYZ 影像支持源像素对齐，影像可按向阳面 / 背光面分别设置透明度。
-- **Entity**：支持点、折线、多边形矢量图形，以及屏幕空间图标与文字标注；可贴合地形与 3D Tiles，多边形可拉伸为体块，并参与拾取与半透明合成。
-- **3D Tiles & Gaussian Splatting**：支持加载 URL 或 Cesium Ion 3D Tiles，以及 glTF / GLB 模型、动画和 3D Gaussian Splatting 场景。
-- **Atmosphere & Rendering Effects**：支持天空大气、空气透视、体积云、昼夜光照以及 SMAA、镜头光晕等高级渲染效果。WebGL 云专用贴图按需加载，关闭云时无需请求，开启后加载并复用。
-- **Three.js 原生兼容**：与 Three.js 场景、对象、坐标转换以及自定义渲染循环保持良好互操作性。
-- **WebGL & WebGPU**：默认使用 WebGL，同时提供实验性的 WebGPU 渲染路径，支持基础地球、地形、影像、3D Tiles、模型、大气和部分后处理效果。
+- **Terrain & Imagery**：通过 `scene.globe.terrain` 与 `scene.overlays` 支持 Cesium Quantized Mesh 和天地图 swdx 地形、XYZ、WMS、WMTS、Cesium Ion 影像，以及 GeoJSON、MVT 贴地矢量图层。地形上的最高层级 XYZ 影像支持源像素对齐，影像可按向阳面 / 背光面分别设置透明度。
+- **Entity & Anchor**：通过 `scene.entities` 支持点、折线、多边形矢量图形及屏幕空间图标与文字标注；通过 `scene.anchors` 将原生 Three.js 对象绑定到局部地理参考系（零姿态 `+X` 东、`+Y` 上、`-Z` 北）。
+- **3D Tiles & Models & Instances**：通过 `scene.tilesets`、`scene.models` 与 `scene.instances` 支持 URL / Cesium Ion 3D Tiles、glTF / GLB 模型动画、HISM 大规模实例化与 3D Gaussian Splatting 场景。
+- **Environment & Effects & Pipeline**：通过 `scene.environment` 管理大气、天空、光照与体积云，通过 `effects` 调整曝光、色调映射、Bloom、镜头光晕、抗锯齿与抖动，通过 `pipeline` 扩展双后端线性 HDR 渲染阶段。
+- **显式交互与空间转换**：`click` / `mousemove` 保持零隐式拾取，按需调用 `pick`、`pickAll` 与 `pickPosition`；`coordinates` 统一处理地理 / 世界 / 屏幕转换，`highlight` 统一描边与叠加高亮。
+- **WebGL & WebGPU**：默认使用 WebGL，同时提供实验性的 WebGPU 渲染路径；`tellux/three` 子入口提供高级 RTC 与 HISM 植被材质互操作工具。
 
 ## 🌍 数据源
 
@@ -72,48 +111,32 @@ flowchart TB
     subgraph viewer["Viewer"]
         direction TB
 
-        subgraph earth["地形与地球"]
+        subgraph scene["scene"]
             direction LR
-            globe["globe"]
-            terrain["terrain"]
+            globe["globe / terrain / tileLoading"]
+            env["environment (atmosphere / sky / lighting / clouds)"]
+            collections["overlays / tilesets / models / entities / instances / anchors"]
         end
 
-        subgraph imagery["影像"]
-            overlays["overlays"]
-        end
-
-        subgraph tiles["场景 3D Tiles"]
-            tilesets["tilesets"]
-        end
-
-        subgraph objects["模型 / 实体 / 实例化"]
+        subgraph nav["导航与空间"]
             direction LR
-            models["models"]
-            entities["entities"]
-            hism["hism"]
-        end
-
-        subgraph nav["相机与交互"]
-            direction LR
-            camera["camera"]
-            controls["controls"]
-        end
-
-        subgraph state["场景状态与时间"]
-            direction LR
-            subgraph scene["scene"]
-                direction LR
-                atmosphere["atmosphere"]
-                clouds["clouds"]
-            end
+            camera["camera / controls"]
+            coordinates["coordinates"]
             clock["clock"]
         end
 
-        subgraph out["输出与高亮"]
+        subgraph out["渲染与交互"]
             direction LR
             renderer["renderer"]
-            postProcess["postProcess"]
-            highlighter["highlighter"]
+            effects["effects"]
+            pipeline["pipeline"]
+            highlight["highlight"]
+        end
+
+        subgraph aux["辅助入口"]
+            direction LR
+            resources["resources (readonly)"]
+            widgets["widgets"]
         end
     end
 

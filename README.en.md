@@ -32,22 +32,61 @@ Install optional dependencies when using MVT vector tiles:
 npm install @mapbox/vector-tile pbf
 ```
 
+### Minimal example
+
+```ts
+import { Viewer } from 'tellux'
+
+const viewer = await Viewer.create('viewer', {
+  scene: {
+    environment: {
+      atmosphere: { show: true },
+      lighting: { mode: 'light-source' },
+      clouds: { show: false }
+    },
+    overlays: [
+      {
+        id: 'base',
+        source: { type: 'xyz', url: 'https://example.com/imagery/{z}/{x}/{y}.png', levels: 19 }
+      }
+    ]
+  },
+  camera: {
+    position: [121.4737, 31.2304, 1500],
+    pitch: -30
+  },
+  clock: {
+    currentTime: new Date('2026-09-01T04:00:00Z'),
+    shouldAnimate: false
+  }
+})
+
+await viewer.when('firstRender')
+```
+
+Advanced native Three.js interop, RTC helpers, `PositionPipeline`, and HISM vegetation/wind-sway material utilities are exposed from the `tellux/three` sub-entry:
+
+```ts
+import { createWindSwayLeavesMaterial, applyRTCInstancing } from 'tellux/three'
+```
+
 ### Next steps
 
-- Read the [Getting Started guide](https://tellux.cyanfish.site/docs/guide/getting-started) for Draco decoders, asset paths, and Viewer lifecycle.
-- Explore the [guides](https://tellux.cyanfish.site/docs/guide/viewer) for cameras, interaction, terrain, imagery, 3D Tiles, models, entities, atmosphere, and post-processing.
+- Read the [Getting Started guide](https://tellux.cyanfish.site/docs/guide/getting-started) for Draco decoders, per-instance `resources`, and Viewer lifecycle.
+- Upgrading from an earlier API? See the [V2 Migration Guide](https://tellux.cyanfish.site/docs/guide/migration-v2).
+- Explore the [guides](https://tellux.cyanfish.site/docs/guide/viewer) for cameras, interaction, terrain, imagery, 3D Tiles, models, entities, anchors, atmosphere, effects, and custom pipelines.
 - Browse and edit runnable examples in [Sandcastle](https://tellux.cyanfish.site/sandcastle.html). Most feature demos start in daylight at the camera location. Adjust the time with `clock.currentTime`.
 - Consult the [Viewer API](https://tellux.cyanfish.site/docs/api/viewer) and [type reference](https://tellux.cyanfish.site/docs/api/types).
 - Interested in contributing? Read the [Contributing Guide](CONTRIBUTING.en.md), then open an issue or pull request. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
 ## ✨ Features
 
-- **Terrain & Imagery**: Cesium Quantized Mesh and Tianditu swdx terrain, XYZ, WMS, WMTS, Cesium Ion imagery, and draped GeoJSON / MVT vector layers, with per-overlay day/night opacity and native pixel alignment for maximum-zoom XYZ imagery on terrain.
-- **Entity**: Point, polyline, and polygon graphics, plus screen-space icons and text labels; clamp to terrain and 3D Tiles, extrude polygons, and take part in picking and order-independent transparency.
-- **3D Tiles & Gaussian Splatting**: Load URL or Cesium Ion 3D Tiles, glTF / GLB models with animation, and 3D Gaussian Splatting scenes.
-- **Atmosphere & Rendering Effects**: Atmospheric sky, aerial perspective, volumetric clouds, day-night lighting, SMAA, lens flare, and other advanced effects. WebGL cloud textures load on demand when atmosphere and clouds are enabled, and are reused after toggling.
-- **Native Three.js interop**: Works with Three.js scenes, objects, coordinate conversion, and custom render loops.
-- **WebGL & WebGPU**: WebGL by default, plus an experimental WebGPU path for the base globe, terrain, imagery, 3D Tiles, models, atmosphere, and some post-processing.
+- **Terrain & Imagery**: Cesium Quantized Mesh and Tianditu swdx terrain via `scene.globe.terrain`, plus XYZ, WMS, WMTS, Cesium Ion imagery and draped GeoJSON / MVT vector layers via `scene.overlays`, with per-overlay day/night opacity and native pixel alignment for maximum-zoom XYZ imagery on terrain.
+- **Entity & Anchor**: Point, polyline, and polygon graphics plus screen-space icons and text labels via `scene.entities`; attach native Three.js subtrees to local geographic frames (`+X` East, `+Y` Up, `-Z` North at zero attitude) via `scene.anchors`.
+- **3D Tiles, Models & Instances**: Load URL or Cesium Ion 3D Tiles via `scene.tilesets`, glTF / GLB models with animation via `scene.models`, large-scale HISM instancing via `scene.instances`, and 3D Gaussian Splatting scenes.
+- **Environment, Effects & Pipeline**: Control atmosphere, sky, lighting, and volumetric clouds under `scene.environment`; configure exposure, tone mapping, bloom, lens flare, anti-aliasing, and dithering under `effects`; extend linear HDR stages on both backends via `pipeline`.
+- **Explicit interaction & coordinates**: `click` and `mousemove` perform zero implicit picking—call `pick`, `pickAll`, or `pickPosition` explicitly; convert across geographic, ECEF world, and screen spaces via `coordinates`; manage outline and overlay selection via `highlight`.
+- **WebGL & WebGPU**: WebGL by default, plus an experimental WebGPU path; advanced RTC and HISM vegetation helpers live under the `tellux/three` sub-entry.
 
 ## 🌍 Data sources
 
@@ -72,48 +111,32 @@ flowchart TB
     subgraph viewer["Viewer"]
         direction TB
 
-        subgraph earth["Terrain & Globe"]
+        subgraph scene["scene"]
             direction LR
-            globe["globe"]
-            terrain["terrain"]
+            globe["globe / terrain / tileLoading"]
+            env["environment (atmosphere / sky / lighting / clouds)"]
+            collections["overlays / tilesets / models / entities / instances / anchors"]
         end
 
-        subgraph imagery["Imagery"]
-            overlays["overlays"]
-        end
-
-        subgraph tiles["Scene 3D Tiles"]
-            tilesets["tilesets"]
-        end
-
-        subgraph objects["Models / Entities / Instancing"]
+        subgraph nav["Navigation & Space"]
             direction LR
-            models["models"]
-            entities["entities"]
-            hism["hism"]
-        end
-
-        subgraph nav["Camera & Controls"]
-            direction LR
-            camera["camera"]
-            controls["controls"]
-        end
-
-        subgraph state["Scene & Clock"]
-            direction LR
-            subgraph scene["scene"]
-                direction LR
-                atmosphere["atmosphere"]
-                clouds["clouds"]
-            end
+            camera["camera / controls"]
+            coordinates["coordinates"]
             clock["clock"]
         end
 
-        subgraph out["Output & Highlight"]
+        subgraph out["Rendering & Highlight"]
             direction LR
             renderer["renderer"]
-            postProcess["postProcess"]
-            highlighter["highlighter"]
+            effects["effects"]
+            pipeline["pipeline"]
+            highlight["highlight"]
+        end
+
+        subgraph aux["Host Facades"]
+            direction LR
+            resources["resources (readonly)"]
+            widgets["widgets"]
         end
     end
 

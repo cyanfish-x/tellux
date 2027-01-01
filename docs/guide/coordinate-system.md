@@ -1,120 +1,108 @@
-# 坐标系与自定义对象
+# 坐标系、Anchor 与自定义对象
 
-GIS 应用经常需要把外部的 Three.js 对象（marker、标签、自定义几何、glTF 模型）按经纬度放到地球上。本章说明 Tellux 的坐标约定，以及把经纬高转换为 Three.js 坐标和矩阵的方法。
+Tellux V2 将全局空间转换收口至 `viewer.coordinates`，并通过 `viewer.scene.anchors` 提供原生 Three.js `Object3D` 的局部地理参考系绑定。
 
-## 坐标约定
-
-Tellux 在对外 API 中统一使用以下约定：
+## 坐标约定（D2）
 
 | 量 | 单位 / 约定 |
 | --- | --- |
 | 纬度 `latitude` | 度，`-90`（南极）到 `+90`（北极）。 |
 | 经度 `longitude` | 度，`-180` 到 `+180`。 |
-| 高度 `height` | 米，相对 WGS84 椭球面（海拔）。 |
-| heading / pitch / roll | 度，相对当地东北天（ENU）坐标系。 |
-
-经纬高的输入有两种形式，可以混用：
-
-```ts
-// 元组：顺序是 [经度, 纬度, 高度]
-const tuple: [number, number, number] = [121.4737, 31.2304, 50]
-
-// 对象
-const object = { longitude: 121.4737, latitude: 31.2304, height: 50 }
-```
+| 高度 `height` | 米，相对 WGS84 椭球面（海拔）。三维输入**必填**，不会补 `0`。 |
+| 局部参考系（零姿态） | 右手系：**`+X` 东、`+Y` 上、`-Z` 北**。 |
+| heading / pitch / roll | 度；heading 从正北顺时针为正，pitch 抬头为正，roll 右倾为正。 |
+| 世界坐标 | ECEF（米），原点在地心。 |
 
 ::: warning 元组顺序是 [经度, 纬度]
-元组输入遵循 GeoJSON 习惯，**第一个元素是经度、第二个是纬度**，与对象形式的 `{ longitude, latitude }` 字段名顺序相反，使用时注意区分。
+元组输入遵循 GeoJSON 习惯，顺序为 `[longitude, latitude]` 或 `[longitude, latitude, height]`。
 :::
 
-底层 Three.js 场景使用 **ECEF 世界坐标系**（原点在地心，单位米），通常不需要直接接触。自行改世界原点时，大气不会自动跟上，见 [大气、云与后处理](./atmosphere-and-effects.md#世界到-ecef-变换)。
+::: warning V2 局部轴向变更（D2）
+相比旧版对象框架（`+X` 西、`+Z` 北），V2 局部参考系绕 `+Y` 轴翻转了 180°。升级既有应用时请核对原生对象朝向与持久化姿态。
+:::
 
-## 经纬高 → 世界坐标
-
-`viewer.cartographicToVector3(input)` 把经纬高转换成底层 Three.js 世界坐标（ECEF，米），返回 `THREE.Vector3`：
-
-```ts
-const position = viewer.cartographicToVector3([121.4737, 31.2304, 50])
-// position 是 ECEF 世界坐标，单位米
-```
-
-适合需要自己构造几何顶点、或在世界空间定位一个点的场景。
-
-## 经纬高 → 对象矩阵
-
-`viewer.cartographicToMatrix4(input, options?)` 把经纬高和当地姿态转换成一个**适合 Three.js 对象的 4×4 矩阵**，可以直接赋给 `Object3D.matrix`：
+## 全局转换：`viewer.coordinates`
 
 ```ts
-const matrix = viewer.cartographicToMatrix4(
+const { coordinates } = viewer
+
+// 地理 → ECEF 世界坐标（米）；支持可选 out 参数复用 THREE.Vector3
+const world = coordinates.geoToWorld([121.4737, 31.2304, 50])
+
+// ECEF 世界坐标 → 经纬高
+const geo = coordinates.worldToGeo(world)
+
+// 地理 / 世界 → 屏幕 CSS 像素（canvas 左上角为原点；视锥外/相机背后/无视口返回 null）
+const screenFromGeo = coordinates.geoToScreen([121.4737, 31.2304, 50])
+const screenFromWorld = coordinates.worldToScreen(world)
+
+// 局部到世界（ECEF）变换矩阵（右手系：+X 东、+Y 上、-Z 北）
+const matrix = coordinates.getLocalToWorldMatrix(
   { longitude: 121.4737, latitude: 31.2304, height: 50 },
   { heading: 45, pitch: 0, roll: 0 }
 )
-
-object.matrixAutoUpdate = false
-object.matrix.copy(matrix)
 ```
 
-该矩阵使用**当地坐标框架**：
+`geoToScreen` 与 `worldToScreen` 默认不做遮挡检测。
 
-- `+Y` 指向当地上方（远离地心）
-- `+Z` 指向对象前方
+## 放置 glTF 模型：`viewer.scene.models`
 
-这个约定贴合 glTF 模型的朝向习惯，适合放置 glTF 模型、marker、标签锚点等需要贴合地球曲面的对象。
-
-::: tip 关闭 matrixAutoUpdate
-用矩阵直接定位时，记得把对象的 `matrixAutoUpdate` 设为 `false`，否则 Three.js 会在下一帧用 `position / rotation / scale` 覆盖你设置的矩阵。
-:::
-
-## 放置 glTF 模型
-
-如果只是要加载一个 glTF / GLB 模型放到经纬度上，不必手动算矩阵，直接用 `viewer.models.add`：
+如果只是加载并托管 glTF / GLB 模型，直接使用 `viewer.scene.models.add`：
 
 ```ts
-const model = viewer.models.add({
+const model = viewer.scene.models.add({
   type: 'gltf',
-  url: '/models/wind-turbine.glb',
-  coordinates: {
-    longitude: 121.4737,
-    latitude: 31.2304,
-    height: 0
-  },
-  heading: 180,        // 朝南
+  url: 'https://example.com/models/wind-turbine.glb',
+  position: { longitude: 121.4737, latitude: 31.2304, height: 0 },
+  heading: 180,
   scale: 1
 })
+
+await model.ready
 ```
 
-`models.add` 内部已经处理了矩阵计算、光照模式下的材质适配和 Draco 解码。模型高度未指定时默认为 `0`（贴椭球面）；需要让模型贴合地形时，先用 `sampleHeight` 查询当地高度再传入。
+需要贴合地形时，先调用 `viewer.scene.sampleHeight([lon, lat])` 查询高度（无数据返回 `null`，`0` 为有效高度）。
 
-## 放置自定义 Three.js 对象
+## 绑定原生 Three.js 对象：`viewer.scene.anchors`
 
-放置自己构造的对象（如 `Mesh`、`Sprite`、`CSS2DObject` 标签）时，用 `cartographicToMatrix4`：
+已有 `Mesh`、`Group` 或多个对象需要按米级局部坐标组织并绑定到经纬高时，使用 `scene.anchors`：
 
 ```ts
 import * as THREE from 'three'
 
-// 在经纬度处放一个红色小球
-const marker = new THREE.Mesh(
-  new THREE.SphereGeometry(50),
-  new THREE.MeshBasicMaterial({ color: 0xff3333 })
+const anchor = viewer.scene.anchors.add({
+  id: 'factory',
+  position: [121.4737, 31.2304, 0],
+  heading: 0,
+  pitch: 0,
+  roll: 0,
+  scale: 1,
+  lighting: 'local' // 默认 'local'；也可设为 'globe'
+})
+
+const box = new THREE.Mesh(
+  new THREE.BoxGeometry(10, 10, 10),
+  new THREE.MeshBasicMaterial({ color: '#ff5500' })
 )
-marker.matrixAutoUpdate = false
-marker.matrix.copy(
-  viewer.cartographicToMatrix4([121.4737, 31.2304, 100])
-)
-viewer.scene.raw.add(marker)
+box.position.set(20, 5, 0)
+
+// bind 返回 anchor 本身，支持链式调用；对象已有其他父级时整批抛错
+anchor.bind(box)
+
+// 锚点局部 / 世界 / 地理坐标互转
+const worldPos = anchor.localToWorld(box.position)
+const geoPos = anchor.localToGeo(box.position)
+const localPos = anchor.worldToLocal(worldPos)
+
+// 解绑与移除（不释放应用持有的几何体、材质与纹理）
+anchor.unbind(box)
+anchor.remove()
+box.geometry.dispose()
+box.material.dispose()
 ```
 
-`viewer.scene.raw` 是底层 Three.js `Scene`，自定义对象加到这里会参与 Tellux 的渲染。
+### 精度与光照说明
 
-::: tip 尺度单位是米
-底层场景单位是米。地球半径约 637 万米，所以 marker 几何的尺寸要按"真实米"来理解——半径 `50` 的球在地球尺度上只是一个点，要看得见需要放大或贴近地表查看。
-:::
-
-## 世界坐标 → 经纬高
-
-反向查询（把一个世界坐标点转回经纬高）通常通过拾取接口完成：
-
-- 屏幕点 → 经纬高：`viewer.pickCartographic(position)`
-- 屏幕点 → 3D Tiles feature（含经纬高）：`viewer.pick(position, { layers: ['tilesFeature'] })`，再读 `feature.cartographic`
-
-详见「交互与拾取」。
+- **精度**：对外 `matrixWorld` 与 `getWorldPosition` 保持 ECEF 米。直接将 ~6.37×10⁶ 米级绝对坐标写入 Float32 会造成显著量化误差；大规模实例化与自定义 Shader 请使用 `tellux/three` 子入口提供的 RTC 工具（`RTCAutoUniforms`、`applyRTCInstancing`、`setRTCMatrixAt`、`createRTCPositionPipeline`）。
+- **光照**：`Anchor` 默认 `lighting: 'local'`，保留原生材质与前向光照（不被大气管线 `dayLightFactor` 压暗）。WebGPU 后端无 `LightingMaskPass`，在 `post-process` 模式下不承诺与 WebGL 等价的按像素隔离。
+- **直接挂载 `scene.raw`**：仅在需要完全自行维护矩阵、精度、拾取和生命周期时才直接向 `viewer.scene.raw` 添加对象。
