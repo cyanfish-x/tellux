@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { LoadableController, type LoadableStatus } from '../../lifecycle/ResourceLifecycle'
 import type { RTCAutoUniforms } from '../../rendering/RTCAutoUniforms'
 import type {
   AddHismLayerOptions,
@@ -34,13 +35,16 @@ export class HismLayerImpl implements HismLayer {
   readonly id: string
   readonly root = new THREE.Group()
   readonly instanceCount: number
+  readonly ready: Promise<HismLayer>
 
+  private readonly loadable = new LoadableController<HismLayer>()
   private readonly clusters: HismCluster[] = []
   private readonly onUpdate?: AddHismLayerOptions['onUpdate']
   private readonly startedAt = performance.now() / 1000
   private readonly onRemove: (layer: HismLayerImpl) => void
   private isShown: boolean
   private isRemoved = false
+  private hasComputedVisibility = false
 
   constructor(options: HismLayerInternalOptions) {
     validateHismLayerOptions(options)
@@ -51,8 +55,19 @@ export class HismLayerImpl implements HismLayer {
     this.onRemove = options.onRemove
     this.isShown = options.show ?? true
     this.instanceCount = options.instances.length
+    this.ready = this.loadable.ready
+    this.root.visible = this.isShown
+
+    if (!options.archetypes) {
+      this.root.visible = false
+      this.loadable.reject(
+        new Error(`HISM: simplified glTF "source" loading is not configured for layer "${this.id}".`)
+      )
+      return
+    }
 
     if (options.instances.length === 0) {
+      this.loadable.resolve(this)
       return
     }
 
@@ -97,10 +112,23 @@ export class HismLayerImpl implements HismLayer {
     }
 
     this.root.visible = this.isShown
+    this.loadable.resolve(this)
+  }
+
+  get status(): LoadableStatus {
+    return this.loadable.status
+  }
+
+  get error(): Error | null {
+    return this.loadable.error
+  }
+
+  get removed(): boolean {
+    return this.isRemoved
   }
 
   get visibleInstanceCount() {
-    if (!this.isShown || this.isRemoved) return 0
+    if (!this.isShown || this.isRemoved || this.loadable.status !== 'ready' || !this.hasComputedVisibility) return 0
     return this.clusters.reduce(
       (total, cluster) => total + cluster.getVisibleInstanceCount(),
       0
@@ -112,8 +140,9 @@ export class HismLayerImpl implements HismLayer {
   }
 
   set show(value: boolean) {
+    if (this.isRemoved) return
     this.isShown = value
-    this.root.visible = value
+    this.root.visible = this.loadable.status === 'error' ? false : value
     if (!value) {
       for (const cluster of this.clusters) {
         cluster.setFrustumVisible(false)
@@ -122,7 +151,7 @@ export class HismLayerImpl implements HismLayer {
   }
 
   collectVisiblePickMeshes() {
-    if (!this.isShown || this.isRemoved) return []
+    if (!this.isShown || this.isRemoved || this.loadable.status !== 'ready') return []
     return this.clusters.flatMap((cluster) => cluster.collectVisiblePickMeshes())
   }
 
@@ -130,7 +159,7 @@ export class HismLayerImpl implements HismLayer {
     ray: THREE.Ray,
     stats?: HismPickTraversalStats
   ): HismClusterPickCandidate[] {
-    if (!this.isShown || this.isRemoved) return []
+    if (!this.isShown || this.isRemoved || this.loadable.status !== 'ready') return []
 
     this.root.updateWorldMatrix(true, false)
     const candidates: HismClusterPickCandidate[] = []
@@ -164,7 +193,7 @@ export class HismLayerImpl implements HismLayer {
   resolveInstanceParts(
     pick: HismPickResult
   ): Array<{ mesh: THREE.InstancedMesh; instanceId: number }> | null {
-    if (!this.isShown || this.isRemoved) return null
+    if (!this.isShown || this.isRemoved || this.loadable.status !== 'ready') return null
     const cluster = this.clusters.find(
       (item) => item.cellKey === pick.clusterKey
     )
@@ -196,7 +225,7 @@ export class HismLayerImpl implements HismLayer {
   }
 
   update(deltaTime: number, camera: THREE.Camera) {
-    if (this.isRemoved || !this.isShown) return
+    if (this.isRemoved || !this.isShown || this.loadable.status !== 'ready') return
 
     this.onUpdate?.(deltaTime, performance.now() / 1000 - this.startedAt)
 
@@ -207,17 +236,20 @@ export class HismLayerImpl implements HismLayer {
       cluster.updateLod(cameraPositionScratch)
       cluster.setFrustumVisible(cluster.intersectsFrustum(frustum))
     }
+    this.hasComputedVisibility = true
   }
 
-  remove() {
-    if (this.isRemoved) return
+  remove(): boolean {
+    if (this.isRemoved) return false
     this.isRemoved = true
+    this.loadable.markRemoved(`HISM: layer "${this.id}" was removed before it finished loading.`)
     for (const cluster of this.clusters) {
       cluster.dispose()
     }
     this.clusters.length = 0
     this.root.parent?.remove(this.root)
     this.onRemove(this)
+    return true
   }
 }
 

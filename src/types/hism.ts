@@ -1,4 +1,5 @@
 import type { BufferGeometry, Group, Material, Vector3 } from 'three'
+import type { LoadableStatus } from '../lifecycle/ResourceLifecycle'
 import type { CartographicFrameOptions, LonLatHeightLike } from './spatial'
 
 /**
@@ -96,6 +97,18 @@ export interface HismInstancePlacement {
 }
 
 /**
+ * 简化 glTF 实例来源配置；与 `archetypes` 互斥。
+ *
+ * Simplified glTF source configuration; mutually exclusive with `archetypes`.
+ */
+export interface HismGltfSourceOptions {
+  /** 数据源类型。Source type. */
+  type: 'gltf'
+  /** glTF / GLB 资源 URL。URL of the glTF / GLB resource. */
+  url: string
+}
+
+/**
  * 添加 HISM 图层的配置。
  *
  * Options for adding a HISM layer.
@@ -107,8 +120,18 @@ export interface AddHismLayerOptions {
    * Layer id. Tellux generates one when omitted.
    */
   id?: string
-  /** 实例原型列表。Archetype list. */
-  archetypes: HismArchetype[]
+  /**
+   * 简化 glTF 实例来源；与 `archetypes` 互斥，不可同时提供。
+   *
+   * Simplified glTF instance source; mutually exclusive with `archetypes`.
+   */
+  source?: HismGltfSourceOptions
+  /**
+   * 实例原型列表；与 `source` 互斥，不可同时提供。
+   *
+   * Archetype list; mutually exclusive with `source`.
+   */
+  archetypes?: HismArchetype[]
   /** 实例放置列表。Instance placements. */
   instances: HismInstancePlacement[]
   /**
@@ -211,22 +234,32 @@ export interface HismLayer {
   readonly id: string
   /** Three.js 根节点。Three.js root node. */
   readonly root: Group
-  /** 实例总数。Total instance count. */
+  /** 已接受的逻辑实例总数（加载时即可读）。Total accepted logical instance count (readable while loading). */
   readonly instanceCount: number
   /**
-   * 当前可见簇内的实例数（随视锥剔除变化）。
+   * 最近一次完成可见性计算的可见实例数；首次计算前为 `0`。
    *
-   * Instance count in currently visible clusters (changes with frustum culling).
+   * Visible instance count from the most recent visibility computation; `0`
+   * before the first update.
    */
   readonly visibleInstanceCount: number
+  /** 初始化完成 Promise；失败或加载中移除时拒绝。Promise settling when layer initialization completes. */
+  readonly ready: Promise<HismLayer>
+  /** 当前加载状态。Current load status. */
+  readonly status: LoadableStatus
+  /** 加载失败时的原始错误；未失败时为 `null`。Original load error, or `null` when not failed. */
+  readonly error: Error | null
+  /** 是否已被移除。Whether the layer has been removed. */
+  readonly removed: boolean
   /** 是否显示该图层。Whether the layer is visible. */
   show: boolean
   /**
-   * 从 Viewer 中移除该图层并释放 GPU 资源。
+   * 从 Viewer 中移除该图层并释放 GPU 资源。首次移除返回 `true`，重复或失效返回 `false`。
    *
-   * Removes the layer from Viewer and releases GPU resources.
+   * Removes the layer from Viewer and releases GPU resources. Returns `true`
+   * on first removal and `false` thereafter.
    */
-  remove(): void
+  remove(): boolean
 }
 
 /**

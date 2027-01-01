@@ -1,3 +1,8 @@
+import {
+  bindAbortSignal,
+  createAbortError,
+  type StreamingWaitOptions
+} from './lifecycle/ResourceLifecycle'
 import type {
   TerrainEventListener,
   TerrainEventMap,
@@ -25,8 +30,10 @@ export let notifyTerrainLoadError: (terrain: Terrain, payload: TerrainLoadErrorP
 export let disposeTerrain: (terrain: Terrain) => void
 
 interface PendingLoadedWaiter {
+  generation: number
   resolve: () => void
   reject: (reason?: unknown) => void
+  cleanup: () => void
 }
 
 /**
@@ -47,6 +54,9 @@ export class Terrain {
   private readonly loadEndListeners = new Set<TerrainEventListener<'loadend'>>()
   private readonly loadErrorListeners = new Set<TerrainEventListener<'loaderror'>>()
   private readonly pendingWaiters = new Set<PendingLoadedWaiter>()
+  private generation = 0
+  private awaitingFirstUpdate = false
+  private lastCycleError: Error | null = null
   private disposed = false
 
   static {
@@ -70,7 +80,10 @@ export class Terrain {
    * Cancels any pending {@link whenLoaded} promises from the previous terrain.
    */
   set(options: TerrainOptions): void {
-    this.rejectPendingWaiters(new Error('Terrain load was cancelled because the terrain changed.'))
+    this.generation += 1
+    this.lastCycleError = null
+    this.awaitingFirstUpdate = true
+    this.rejectPendingWaiters(createAbortError('Terrain load was cancelled because the terrain changed.'))
     this.bindings.apply(options)
   }
 
@@ -84,7 +97,10 @@ export class Terrain {
    * Cancels any pending {@link whenLoaded} promises.
    */
   clear(): void {
-    this.rejectPendingWaiters(new Error('Terrain load was cancelled because the terrain was cleared.'))
+    this.generation += 1
+    this.lastCycleError = null
+    this.awaitingFirstUpdate = false
+    this.rejectPendingWaiters(createAbortError('Terrain load was cancelled because the terrain was cleared.'))
     this.bindings.apply(null)
   }
 
@@ -190,29 +206,54 @@ export class Terrain {
   /**
    * 返回一个在**当前视角**的地形瓦片队列空闲时 resolve 的 Promise。
    *
-   * - 未启用地形或当前视角已空闲（{@link isLoaded} 为 `true`）时立即 resolve。
-   * - 根元数据加载失败时以对应错误 reject。
-   * - 等待期间若调用 {@link set}、{@link clear} 或销毁 Viewer，该 Promise 会以取消错误 reject。
+   * - 未启用地形或当前视角已空闲（{@link isLoaded} 为 `true` 且首轮更新已发生）时立即 resolve。
+   * - 根元数据加载失败时以对应错误 reject；失败周期内的晚到等待同样得到该错误。
+   * - 传入 `options.signal` 时仅取消本次等待并以 `AbortError` reject，不影响其他等待者。
+   * - 等待期间若调用 {@link set}、{@link clear} 或销毁 Viewer，该 Promise 会以 `AbortError` 取消错误 reject。
    *
    * Returns a Promise that resolves once the **current view's** terrain tile
    * queue becomes idle.
    *
-   * - Resolves immediately when no terrain is active or {@link isLoaded} is already `true`.
-   * - Rejects with the load error if the terrain root metadata fails to load.
-   * - Rejects with a cancellation error if {@link set}, {@link clear}, or Viewer destruction occurs while pending.
+   * - Resolves immediately when no terrain is active or {@link isLoaded} is already `true` after first update.
+   * - Rejects with the load error if the terrain root metadata fails to load (including late waiters in the failed cycle).
+   * - Passing `options.signal` cancels only this wait call with `AbortError`, leaving other waiters unaffected.
+   * - Rejects with an `AbortError` cancellation error if {@link set}, {@link clear}, or Viewer destruction occurs while pending.
    */
-  whenLoaded(): Promise<void> {
-    if (this.disposed || !this.bindings.getOptions() || this.bindings.isLoaded()) {
+  whenLoaded(options?: StreamingWaitOptions): Promise<void> {
+    if (options?.signal?.aborted) {
+      return Promise.reject(createAbortError('Terrain whenLoaded was aborted.'))
+    }
+    if (this.disposed || !this.bindings.getOptions()) {
+      return Promise.resolve()
+    }
+    if (this.lastCycleError && !this.bindings.isLoading() && !this.awaitingFirstUpdate) {
+      return Promise.reject(this.lastCycleError)
+    }
+    if (!this.awaitingFirstUpdate && this.bindings.isLoaded() && !this.bindings.isLoading()) {
       return Promise.resolve()
     }
 
+    const waiterGeneration = this.generation
     return new Promise<void>((resolve, reject) => {
-      this.pendingWaiters.add({ resolve, reject })
+      const waiter: PendingLoadedWaiter = {
+        generation: waiterGeneration,
+        resolve,
+        reject,
+        cleanup: () => undefined
+      }
+      waiter.cleanup = bindAbortSignal(options?.signal, () => {
+        if (!this.pendingWaiters.delete(waiter)) return
+        waiter.cleanup()
+        reject(createAbortError('Terrain whenLoaded was aborted.'))
+      })
+      this.pendingWaiters.add(waiter)
     })
   }
 
   private emitLoadStart() {
     if (this.disposed) return
+    this.awaitingFirstUpdate = false
+    this.lastCycleError = null
     const event = {
       type: 'loadstart' as const,
       terrain: this,
@@ -223,7 +264,13 @@ export class Terrain {
 
   private emitLoadEnd() {
     if (this.disposed) return
-    this.resolvePendingWaiters()
+    this.awaitingFirstUpdate = false
+    if (this.lastCycleError && !this.bindings.isLoaded()) {
+      this.rejectPendingWaiters(this.lastCycleError)
+    } else {
+      this.lastCycleError = null
+      this.resolvePendingWaiters()
+    }
     const event = {
       type: 'loadend' as const,
       terrain: this,
@@ -242,6 +289,8 @@ export class Terrain {
       isRoot: payload.isRoot
     }
     if (payload.isRoot) {
+      this.awaitingFirstUpdate = false
+      this.lastCycleError = payload.error
       this.rejectPendingWaiters(payload.error)
     }
     for (const listener of [...this.loadErrorListeners]) listener(event)
@@ -250,7 +299,10 @@ export class Terrain {
   private handleDispose() {
     if (this.disposed) return
     this.disposed = true
-    this.rejectPendingWaiters(new Error('Terrain load was cancelled because the Viewer was destroyed.'))
+    this.generation += 1
+    this.awaitingFirstUpdate = false
+    this.lastCycleError = null
+    this.rejectPendingWaiters(createAbortError('Terrain load was cancelled because the Viewer was destroyed.'))
     this.loadStartListeners.clear()
     this.loadEndListeners.clear()
     this.loadErrorListeners.clear()
@@ -260,13 +312,19 @@ export class Terrain {
     if (this.pendingWaiters.size === 0) return
     const waiters = [...this.pendingWaiters]
     this.pendingWaiters.clear()
-    for (const waiter of waiters) waiter.resolve()
+    for (const waiter of waiters) {
+      waiter.cleanup()
+      waiter.resolve()
+    }
   }
 
   private rejectPendingWaiters(reason: Error) {
     if (this.pendingWaiters.size === 0) return
     const waiters = [...this.pendingWaiters]
     this.pendingWaiters.clear()
-    for (const waiter of waiters) waiter.reject(reason)
+    for (const waiter of waiters) {
+      waiter.cleanup()
+      waiter.reject(reason)
+    }
   }
 }

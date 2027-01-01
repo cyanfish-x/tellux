@@ -115,6 +115,9 @@ export class Anchor {
   }
 
   set show(value: boolean) {
+    if (this._removed) {
+      return
+    }
     this._show = value
     this.raw.visible = value
     this.syncLocalLightingRegistration()

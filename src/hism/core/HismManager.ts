@@ -26,7 +26,7 @@ export interface HismManagerOptions {
   showPickMarker?: boolean
 }
 
-export class HismManager {
+export class HismManager implements Iterable<HismLayer> {
   private readonly layers = new Map<string, HismLayerImpl>()
   readonly rtcUniforms: RTCAutoUniforms
   private readonly raycaster = new THREE.Raycaster()
@@ -44,6 +44,11 @@ export class HismManager {
     if (this.pickMarkerEnabled) {
       this.ensurePickMarker()
     }
+  }
+
+  /** 当前 HISM 图层数量（含加载中与失败留存项）。Current number of HISM layers (including loading and failed entries). */
+  get size(): number {
+    return this.layers.size
   }
 
   /**
@@ -84,7 +89,9 @@ export class HismManager {
       rtcUniforms: this.rtcUniforms,
       applyInstanceMatrix: this.options.applyInstanceMatrix,
       onRemove: (removedLayer) => {
-        this.layers.delete(removedLayer.id)
+        if (this.layers.get(removedLayer.id) === removedLayer) {
+          this.layers.delete(removedLayer.id)
+        }
       }
     })
 
@@ -98,8 +105,17 @@ export class HismManager {
    *
    * Gets a HISM layer by id.
    */
-  get(id: string) {
+  get(id: string): HismLayer | null {
     return this.layers.get(id) ?? null
+  }
+
+  /**
+   * 判断集合是否包含指定 id 的 HISM 图层。
+   *
+   * Returns whether a HISM layer with the given id exists.
+   */
+  has(id: string): boolean {
+    return this.layers.has(id)
   }
 
   /**
@@ -111,16 +127,35 @@ export class HismManager {
     return Array.from(this.layers.values())
   }
 
+  /** 按顺序迭代当前 HISM 图层快照。Iterates over an ordered snapshot of current HISM layers. */
+  [Symbol.iterator](): IterableIterator<HismLayer> {
+    return this.list()[Symbol.iterator]()
+  }
+
   /**
-   * 根据 id 移除 HISM 图层。
+   * 根据 id 或图层句柄移除 HISM 图层。
+   * 传入句柄时会校验所属集合与对象身份，防止跨集合或旧句柄误删新对象。
    *
-   * Removes a HISM layer by id.
+   * Removes a HISM layer by id or handle. Validates ownership and identity
+   * when given a handle so stale or foreign handles never remove a replacement.
    */
-  remove(id: string): boolean {
-    const layer = this.layers.get(id)
-    if (!layer) return false
-    layer.remove()
-    return true
+  remove(target: string | HismLayer): boolean {
+    if (typeof target === 'string') {
+      const layer = this.layers.get(target)
+      if (!layer) return false
+      return layer.remove()
+    }
+    const existing = this.layers.get(target.id)
+    if (!existing || existing !== target) return false
+    return existing.remove()
+  }
+
+  /** 移除集合内全部 HISM 图层。Removes all HISM layers from the collection. */
+  removeAll(): void {
+    const allLayers = Array.from(this.layers.values())
+    for (const layer of allLayers) {
+      layer.remove()
+    }
   }
 
   pick(screenPosition: { x: number; y: number }): HismPickResult | null {

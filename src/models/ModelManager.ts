@@ -33,7 +33,7 @@ export function disposeModelManager(manager: ModelManager) {
  *
  * glTF model collection. Access this through {@link Viewer.models}.
  */
-export class ModelManager {
+export class ModelManager implements Iterable<ModelLayer> {
   static {
     createModelManager = options => new ModelManager(options)
   }
@@ -47,6 +47,11 @@ export class ModelManager {
       setMaterialMode: mode => this.#setMaterialMode(mode),
       dispose: () => this.#dispose()
     })
+  }
+
+  /** 当前模型数量（含加载中与失败留存项）。Current number of models (including loading and failed entries). */
+  get size(): number {
+    return this.models.size
   }
 
   /**
@@ -69,7 +74,13 @@ export class ModelManager {
       options,
       this.options.loader,
       this.options.getMaterialMode(),
-      (model) => this.removeModel(model)
+      (target) => this.removeModel(target),
+      (target) => {
+        if (this.models.get(target.id) === target) {
+          this.syncPostProcessMaterialLights()
+          this.syncLocalLighting()
+        }
+      }
     )
     this.options.applyModelMatrix(options, model.root.matrix)
     model.root.matrixWorldNeedsUpdate = true
@@ -91,6 +102,15 @@ export class ModelManager {
   }
 
   /**
+   * 判断集合是否包含指定 id 的模型。
+   *
+   * Returns whether a model with the given id exists.
+   */
+  has(id: string): boolean {
+    return this.models.has(id)
+  }
+
+  /**
    * 列出全部已加载的模型。
    *
    * Lists all loaded models.
@@ -99,16 +119,35 @@ export class ModelManager {
     return Array.from(this.models.values())
   }
 
+  /** 按顺序迭代当前模型快照。Iterates over an ordered snapshot of current models. */
+  [Symbol.iterator](): IterableIterator<ModelLayer> {
+    return this.list()[Symbol.iterator]()
+  }
+
   /**
-   * 根据 id 移除已加载的模型。
+   * 根据 id 或模型句柄移除已加载的模型。
+   * 传入句柄时会校验所属集合与对象身份，防止跨集合或旧句柄误删新对象。
    *
-   * Removes a loaded model by id.
+   * Removes a model by id or handle. Validates ownership and identity when
+   * given a handle so stale or foreign handles never remove a replacement.
    */
-  remove(id: string): boolean {
-    const model = this.models.get(id)
-    if (!model) return false
-    model.remove()
-    return true
+  remove(target: string | ModelLayer): boolean {
+    if (typeof target === 'string') {
+      const model = this.models.get(target)
+      if (!model) return false
+      return model.remove()
+    }
+    const existing = this.models.get(target.id)
+    if (!existing || existing !== target) return false
+    return existing.remove()
+  }
+
+  /** 移除集合内全部模型。Removes all models from the collection. */
+  removeAll(): void {
+    const allModels = Array.from(this.models.values())
+    for (const model of allModels) {
+      model.remove()
+    }
   }
 
   #update(deltaTime: number) {
@@ -133,6 +172,7 @@ export class ModelManager {
   }
 
   private removeModel(model: GltfModelLayer) {
+    if (this.models.get(model.id) !== model) return
     this.models.delete(model.id)
     this.options.scene.remove(model.root)
     this.syncPostProcessMaterialLights()
@@ -141,13 +181,13 @@ export class ModelManager {
 
   private syncPostProcessMaterialLights() {
     this.options.setPostProcessMaterialLights(
-      Array.from(this.models.values()).some((model) => model.preservesMaterial)
+      Array.from(this.models.values()).some((model) => model.status !== 'error' && model.preservesMaterial)
     )
   }
 
   private syncLocalLighting() {
     this.options.setHasLocalLighting(
-      Array.from(this.models.values()).some((model) => model.lighting === 'local')
+      Array.from(this.models.values()).some((model) => model.status !== 'error' && model.lighting === 'local')
     )
   }
 

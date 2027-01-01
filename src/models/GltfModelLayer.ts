@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { AddModelOptions, GltfModelLightingMode, ModelLayer } from '../types'
+import { LoadableController, type LoadableStatus } from '../lifecycle/ResourceLifecycle'
 import { applyMaterialModeToObject, type RenderMaterialMode } from '../materials/materialMode'
 import { setObjectLocalLighting } from '../rendering/localLighting'
 import { resolveGltfModelLighting, shouldPreserveGltfModelMaterial } from './resolveGltfModelLighting'
@@ -12,14 +13,13 @@ export class GltfModelLayer implements ModelLayer {
   readonly root = new THREE.Group()
   readonly animations: THREE.AnimationClip[] = []
   readonly ready: Promise<ModelLayer>
+  private readonly loadable = new LoadableController<ModelLayer>()
   private currentModel: THREE.Object3D | null = null
   private currentMixer: THREE.AnimationMixer | null = null
   private currentAction: THREE.AnimationAction | null = null
   private currentAnimationChannel: number
+  private currentShow: boolean
   private isRemoved = false
-  private readyState: 'pending' | 'resolved' | 'rejected' = 'pending'
-  private resolveReady!: (layer: ModelLayer) => void
-  private rejectReady!: (reason?: unknown) => void
   readonly lighting: GltfModelLightingMode
 
   constructor(
@@ -27,23 +27,33 @@ export class GltfModelLayer implements ModelLayer {
     private readonly options: AddModelOptions,
     private readonly loader: GLTFLoader,
     private currentMaterialMode: ModelMaterialMode,
-    private readonly removeLayer: (layer: GltfModelLayer) => void
+    private readonly removeLayer: (layer: GltfModelLayer) => void,
+    private readonly onError?: (layer: GltfModelLayer, error: Error) => void
   ) {
     this.root.name = id
-    this.root.visible = options.show ?? true
+    this.currentShow = options.show ?? true
+    this.root.visible = this.currentShow
     this.root.matrixAutoUpdate = false
     this.lighting = resolveGltfModelLighting(options)
     setObjectLocalLighting(this.root, this.lighting === 'local')
     this.currentAnimationChannel = options.animationChannel ?? 0
-    this.ready = new Promise<ModelLayer>((resolve, reject) => {
-      this.resolveReady = resolve
-      this.rejectReady = reject
-    })
-    void this.ready.catch(() => undefined)
+    this.ready = this.loadable.ready
   }
 
   get model() {
     return this.currentModel
+  }
+
+  get status(): LoadableStatus {
+    return this.loadable.status
+  }
+
+  get error(): Error | null {
+    return this.loadable.error
+  }
+
+  get removed(): boolean {
+    return this.isRemoved
   }
 
   get preservesMaterial() {
@@ -51,11 +61,13 @@ export class GltfModelLayer implements ModelLayer {
   }
 
   get show() {
-    return this.root.visible
+    return this.currentShow
   }
 
   set show(value: boolean) {
-    this.root.visible = value
+    if (this.isRemoved) return
+    this.currentShow = value
+    this.root.visible = this.loadable.status === 'error' ? false : value
   }
 
   async load() {
@@ -63,7 +75,6 @@ export class GltfModelLayer implements ModelLayer {
       const gltf = await this.loader.loadAsync(this.options.url)
       if (this.isRemoved) {
         disposeObject(gltf.scene)
-        this.rejectReadyLayer(this.createRemovedBeforeLoadError())
         return
       }
 
@@ -82,12 +93,17 @@ export class GltfModelLayer implements ModelLayer {
         }
       }
 
-      this.resolveReadyLayer()
+      this.loadable.resolve(this)
     } catch (error) {
-      if (!this.isRemoved) {
-        this.removeLayer(this)
+      if (this.isRemoved) {
+        return
       }
-      this.rejectReadyLayer(error)
+      // Failure retention: keep the handle in its collection (occupies ID, counts in size,
+      // does not draw) so callers can inspect status/error and remove before retrying.
+      this.root.visible = false
+      if (this.loadable.reject(error) && this.loadable.error) {
+        this.onError?.(this, this.loadable.error)
+      }
     }
   }
 
@@ -98,7 +114,7 @@ export class GltfModelLayer implements ModelLayer {
   }
 
   playAnimation(animationChannel = this.currentAnimationChannel) {
-    if (!this.currentMixer || !this.currentModel) return false
+    if (this.isRemoved || !this.currentMixer || !this.currentModel) return false
 
     const clip = this.animations[animationChannel]
     if (!clip) return false
@@ -119,19 +135,20 @@ export class GltfModelLayer implements ModelLayer {
   }
 
   pauseAnimation() {
-    if (!this.currentAction) return false
+    if (this.isRemoved || !this.currentAction) return false
 
     this.currentAction.paused = true
     return true
   }
 
   stopAnimation() {
+    if (this.isRemoved) return
     this.currentAction?.stop()
     this.currentAction = null
   }
 
   setMaterialMode(mode: ModelMaterialMode) {
-    if (this.currentMaterialMode === mode) return
+    if (this.isRemoved || this.currentMaterialMode === mode) return
 
     this.currentMaterialMode = mode
     if (this.shouldPreserveMaterial()) return
@@ -141,16 +158,18 @@ export class GltfModelLayer implements ModelLayer {
     }
   }
 
-  remove() {
-    if (this.isRemoved) return
+  remove(): boolean {
+    if (this.isRemoved) return false
 
     this.isRemoved = true
-    this.rejectReadyLayer(this.createRemovedBeforeLoadError())
-    this.stopAnimation()
+    this.loadable.markRemoved(`Viewer: model "${this.id}" was removed before it finished loading.`)
+    this.currentAction?.stop()
+    this.currentAction = null
     this.currentMixer?.stopAllAction()
     this.currentMixer = null
     this.removeLayer(this)
     disposeObject(this.root)
+    return true
   }
 
   private applyModelTransform(model: THREE.Object3D) {
@@ -177,23 +196,5 @@ export class GltfModelLayer implements ModelLayer {
 
   private shouldPreserveMaterial() {
     return shouldPreserveGltfModelMaterial(this.options)
-  }
-
-  private resolveReadyLayer() {
-    if (this.readyState !== 'pending') return
-
-    this.readyState = 'resolved'
-    this.resolveReady(this)
-  }
-
-  private rejectReadyLayer(reason: unknown) {
-    if (this.readyState !== 'pending') return
-
-    this.readyState = 'rejected'
-    this.rejectReady(reason)
-  }
-
-  private createRemovedBeforeLoadError() {
-    return new Error(`Viewer: model "${this.id}" was removed before it finished loading.`)
   }
 }

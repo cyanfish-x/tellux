@@ -1,3 +1,8 @@
+import {
+  LoadableController,
+  runBatchCreate,
+  type LoadableStatus
+} from './lifecycle/ResourceLifecycle'
 import type { ImageryLayerOptions, ImageryLayerSourceOptions, ImageryLayerStyleOptions } from './types'
 
 export type ImageryLayerChange =
@@ -9,12 +14,31 @@ export type ImageryLayerChange =
 
 type LayersChangedCallback = (layers: ImageryLayer[], change: ImageryLayerChange) => void
 type ImageryLayerOwner = {
+  manager?: LayerManager
   remove(id: string): boolean
   move(id: string, index: number): boolean
   update(change: Omit<ImageryLayerChange, 'layer'>): void
 }
 
+type ImageryLayerLifecycle = {
+  resolve: () => boolean
+  reject: (reason: unknown) => boolean
+}
+
 const imageryLayerOwners = new WeakMap<ImageryLayer, ImageryLayerOwner>()
+const imageryLayerLifecycles = new WeakMap<ImageryLayer, ImageryLayerLifecycle>()
+
+function isAsyncImagerySource(source: ImageryLayerSourceOptions): boolean {
+  return source.type === 'geojson' && !source.geojson && Boolean(source.url)
+}
+
+export function resolveImageryLayerReady(layer: ImageryLayer): boolean {
+  return imageryLayerLifecycles.get(layer)?.resolve() ?? false
+}
+
+export function rejectImageryLayerReady(layer: ImageryLayer, reason: unknown): boolean {
+  return imageryLayerLifecycles.get(layer)?.reject(reason) ?? false
+}
 
 /**
  * 影像图层控制句柄。
@@ -29,9 +53,13 @@ export class ImageryLayer {
   readonly id: string
   /** 图层数据源。Layer data source. */
   readonly source: ImageryLayerSourceOptions
+  /** 初始化完成 Promise；异步源加载失败或加载中移除时拒绝。Promise settling with layer initialization outcome. */
+  readonly ready: Promise<ImageryLayer>
+  private readonly loadable: LoadableController<ImageryLayer>
   private currentName: string | undefined
   private currentVisible: boolean
   private currentStyle: ImageryLayerStyleOptions
+  private _removed = false
 
   constructor(
     options: Required<Pick<ImageryLayerOptions, 'id' | 'source'>> & Omit<ImageryLayerOptions, 'id' | 'source'>,
@@ -45,7 +73,45 @@ export class ImageryLayer {
       opacity: 1,
       ...options.style
     }
+    this.loadable = isAsyncImagerySource(options.source)
+      ? new LoadableController<ImageryLayer>()
+      : new LoadableController<ImageryLayer>(this)
+    this.ready = this.loadable.ready
     imageryLayerOwners.set(this, owner)
+    imageryLayerRemovers.set(this, () => {
+      this._removed = true
+      imageryLayerOwners.delete(this)
+      this.loadable.markRemoved(`LayerManager: imagery layer "${this.id}" was removed before it finished loading.`)
+    })
+    imageryLayerLifecycles.set(this, {
+      resolve: () => {
+        if (this._removed || !imageryLayerOwners.has(this)) return false
+        return this.loadable.resolve(this)
+      },
+      reject: (reason) => {
+        if (this._removed || !imageryLayerOwners.has(this)) return false
+        const transitioned = this.loadable.reject(reason)
+        if (transitioned) {
+          imageryLayerOwners.get(this)?.update({ type: 'visibility' })
+        }
+        return transitioned
+      }
+    })
+  }
+
+  /** 是否已被移除。Whether this layer has been removed. */
+  get removed(): boolean {
+    return this._removed
+  }
+
+  /** 当前加载状态。Current load status. */
+  get status(): LoadableStatus {
+    return this.loadable.status
+  }
+
+  /** 加载失败时的原始错误；未失败时为 `null`。Original load error, or `null` when not failed. */
+  get error(): Error | null {
+    return this.loadable.error
   }
 
   /** 获取图层名称。Gets the layer name. */
@@ -116,17 +182,19 @@ export class ImageryLayer {
   }
 
   /** 从 Viewer 中移除图层。Removes the layer from Viewer. */
-  remove() {
+  remove(): boolean {
     return imageryLayerOwners.get(this)?.remove(this.id) ?? false
   }
 }
+
+const imageryLayerRemovers = new WeakMap<ImageryLayer, () => void>()
 
 /**
  * 表面叠加图层管理器（栅格与矢量 overlay）。
  *
  * Surface overlay layer manager (raster and vector overlays).
  */
-export class LayerManager {
+export class LayerManager implements Iterable<ImageryLayer> {
   private readonly layers: ImageryLayer[] = []
   private nextLayerId = 0
 
@@ -134,12 +202,30 @@ export class LayerManager {
     initialLayers: ImageryLayerOptions[] = [],
     private readonly onLayersChanged: LayersChangedCallback
   ) {
-    initialLayers.forEach((layer) => {
-      this.layers.push(this.createLayer(layer))
+    runBatchCreate(initialLayers, {
+      label: 'LayerManager',
+      getId: (item) => item.id,
+      create: (item) => {
+        const layer = this.createLayer(item)
+        this.layers.push(layer)
+        return layer
+      },
+      rollback: (layer) => {
+        const index = this.layers.indexOf(layer)
+        if (index !== -1) {
+          this.layers.splice(index, 1)
+        }
+        imageryLayerRemovers.get(layer)?.()
+      }
     })
     if (this.layers.length > 0) {
       this.notifyLayersChanged({ type: 'structure' })
     }
+  }
+
+  /** 当前图层数量。Current number of layers. */
+  get size(): number {
+    return this.layers.length
   }
 
   /** 添加影像图层。Adds an imagery layer. */
@@ -155,25 +241,46 @@ export class LayerManager {
     return layer
   }
 
-  /** 根据 id 移除影像图层。Removes an imagery layer by id. */
-  remove(id: string) {
-    const index = this.layers.findIndex((layer) => layer.id === id)
+  /** 判断集合是否包含指定 id 的图层。Returns whether a layer with the given id exists. */
+  has(id: string): boolean {
+    return this.layers.some((layer) => layer.id === id)
+  }
+
+  /**
+   * 根据 id 或图层句柄移除影像图层。
+   * 传入句柄时会校验所属集合与对象身份，防止跨集合或旧句柄误删新对象。
+   *
+   * Removes an imagery layer by id or handle. Validates ownership and identity
+   * when given a handle so stale or foreign handles never remove a replacement.
+   */
+  remove(target: string | ImageryLayer): boolean {
+    let index = -1
+    if (typeof target === 'string') {
+      index = this.layers.findIndex((layer) => layer.id === target)
+    } else {
+      const owner = imageryLayerOwners.get(target)
+      if (!owner || owner.manager !== this) return false
+      const current = this.layers.findIndex((layer) => layer.id === target.id)
+      if (current === -1 || this.layers[current] !== target) return false
+      index = current
+    }
     if (index === -1) return false
 
     const [layer] = this.layers.splice(index, 1)
-    imageryLayerOwners.delete(layer)
+    imageryLayerRemovers.get(layer)?.()
     this.notifyLayersChanged({ type: 'structure' })
     return true
   }
 
   /** 移除全部影像图层。Removes all imagery layers. */
-  removeAll() {
+  removeAll(): void {
     if (this.layers.length === 0) return
 
-    this.layers.forEach((layer) => {
-      imageryLayerOwners.delete(layer)
-    })
+    const removed = [...this.layers]
     this.layers.length = 0
+    for (const layer of removed) {
+      imageryLayerRemovers.get(layer)?.()
+    }
     this.notifyLayersChanged({ type: 'structure' })
   }
 
@@ -189,13 +296,18 @@ export class LayerManager {
   }
 
   /** 根据 id 获取影像图层。Gets an imagery layer by id. */
-  get(id: string) {
+  get(id: string): ImageryLayer | null {
     return this.layers.find((layer) => layer.id === id) ?? null
   }
 
   /** 列出全部影像图层。Lists all imagery layers. */
-  list() {
+  list(): ImageryLayer[] {
     return [...this.layers]
+  }
+
+  /** 按顺序迭代当前图层快照。Iterates over an ordered snapshot of current layers. */
+  [Symbol.iterator](): IterableIterator<ImageryLayer> {
+    return this.list()[Symbol.iterator]()
   }
 
   private createLayer(options: ImageryLayerOptions & { id?: string }) {
@@ -204,14 +316,14 @@ export class LayerManager {
       throw new Error(`LayerManager: imagery layer "${id}" already exists.`)
     }
 
-    let layer: ImageryLayer
-    layer = new ImageryLayer({
+    const layer: ImageryLayer = new ImageryLayer({
       ...options,
       id
     }, {
+      manager: this,
       remove: (layerId) => (
         this.isManagedLayer(layer) && layer.id === layerId
-          ? this.remove(layerId)
+          ? this.remove(layer)
           : false
       ),
       move: (layerId, index) => (

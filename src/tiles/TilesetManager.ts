@@ -42,6 +42,10 @@ import {
   type PointCloudEdlAggregate
 } from './PointCloudShadingController'
 import { PointCloudColorTransform } from './PointCloudColorTransform'
+import {
+  LoadableController,
+  createAbortError
+} from '../lifecycle/ResourceLifecycle'
 import type {
   Load3DTilesetOptions,
   HeightSamplingSource,
@@ -297,20 +301,45 @@ export class TilesetManager {
     this.sceneTilesetOptions.set(id, { ...options, id })
     this.options.scene.add(tileset.group)
 
-    return {
+    const loadable = new LoadableController<TilesetLayer>()
+    let removed = false
+    const handle: TilesetLayer = {
       id,
       tileset,
       pointCloudShading,
+      ready: loadable.ready,
+      get status() {
+        return loadable.status
+      },
+      get error() {
+        return loadable.error
+      },
+      get removed() {
+        return removed
+      },
+      get isLoading() {
+        return !removed && Boolean((tileset as { isLoading?: boolean }).isLoading)
+      },
+      whenLoaded: () => (
+        removed
+          ? Promise.reject(createAbortError(`Tileset "${id}" was removed.`))
+          : Promise.resolve()
+      ),
       get show() {
         return tileset.group.visible
       },
       set show(value: boolean) {
+        if (removed) return
         tileset.group.visible = value
       },
       remove: () => {
-        this.remove3DTileset(id)
+        if (removed || this.sceneTilesets.get(id) !== tileset) return false
+        removed = true
+        loadable.markRemoved(`Tileset "${id}" was removed before it finished loading.`)
+        return this.remove3DTileset(id)
       }
     }
+    return handle
   }
 
   get3DTileset(id: string) {
@@ -704,7 +733,7 @@ export class TilesetManager {
 
     const nextVisibleLayersById = new Map<string, ImageryLayer>()
     layers.forEach((layer) => {
-      if (layer.isVisible()) {
+      if (layer.isVisible() && layer.status !== 'error') {
         nextVisibleLayersById.set(layer.id, layer)
       }
     })
@@ -723,7 +752,7 @@ export class TilesetManager {
     }
 
     layers.forEach((layer, index) => {
-      if (!layer.isVisible()) return
+      if (!layer.isVisible() || layer.status === 'error') return
 
       const existingOverlay = context.overlays.get(layer.id)
       if (existingOverlay) {
@@ -739,7 +768,7 @@ export class TilesetManager {
         return
       }
 
-      const nextOverlay = this.imageryOverlayFactory.createOverlay(layer.source, layer.getStyle())
+      const nextOverlay = this.imageryOverlayFactory.createOverlay(layer.source, layer.getStyle(), layer)
       if (!nextOverlay) return
 
       this.imageryOverlayFactory.applyLayerStyleToOverlay(layer, nextOverlay)
@@ -760,7 +789,7 @@ export class TilesetManager {
     if (!context) return
 
     let overlay = context.overlays.get(layer.id)
-    if (!layer.isVisible()) {
+    if (!layer.isVisible() || layer.status === 'error') {
       if (overlay) {
         context.plugin.deleteOverlay(overlay)
         context.overlays.delete(layer.id)
@@ -773,7 +802,7 @@ export class TilesetManager {
 
     const order = this.getLayerOrder(layer)
     if (!overlay) {
-      const nextOverlay = this.imageryOverlayFactory.createOverlay(layer.source, layer.getStyle())
+      const nextOverlay = this.imageryOverlayFactory.createOverlay(layer.source, layer.getStyle(), layer)
       if (!nextOverlay) return
 
       overlay = nextOverlay
@@ -804,7 +833,7 @@ export class TilesetManager {
   }
 
   private findPrimaryVisibleLayer(layers: ImageryLayer[]) {
-    return layers.find((layer) => layer.isVisible()) ?? null
+    return layers.find((layer) => layer.isVisible() && layer.status !== 'error') ?? null
   }
 
   private recordContextOverlayOrders(context: ImageryOverlayContext) {

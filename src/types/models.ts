@@ -1,4 +1,5 @@
 import type { AnimationClip, Object3D } from 'three'
+import type { LoadableStatus } from '../lifecycle/ResourceLifecycle'
 import type { LonLatHeightLike } from './spatial'
 
 /**
@@ -115,6 +116,12 @@ export interface ModelLayer {
    * the model is removed before loading completes.
    */
   readonly ready: Promise<ModelLayer>
+  /** 当前加载状态。Current load status. */
+  readonly status: LoadableStatus
+  /** 加载失败时的原始错误；未失败时为 `null`。Original load error, or `null` when not failed. */
+  readonly error: Error | null
+  /** 是否已被移除。Whether the model has been removed. */
+  readonly removed: boolean
   /**
    * 该模型使用的光照域。
    *
@@ -152,9 +159,10 @@ export interface ModelLayer {
    */
   stopAnimation(): void
   /**
-   * 从 Viewer 中移除该模型并释放资源。
+   * 从 Viewer 中移除该模型并释放资源。首次移除返回 `true`，重复或失效返回 `false`。
    *
-   * Removes the model from Viewer and releases resources.
+   * Removes the model from Viewer and releases resources. Returns `true` on
+   * first removal and `false` thereafter.
    */
-  remove(): void
+  remove(): boolean
 }

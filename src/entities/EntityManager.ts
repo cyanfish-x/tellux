@@ -47,7 +47,7 @@ const entityManagerResolution = new WeakMap<
  * `viewer.entities` and owns a `THREE.Group` container attached under the
  * scene root.
  */
-export class EntityManager {
+export class EntityManager implements Iterable<Entity> {
   private readonly entities = new Map<string, Entity>()
   private readonly entitiesRoot = new THREE.Group()
   private nextEntityId = 0
@@ -75,6 +75,12 @@ export class EntityManager {
     return this.entitiesRoot
   }
 
+  /** 当前实体数量。Current number of entities. */
+  get size(): number {
+    return this.entities.size
+  }
+
+  /** 添加实体并同步返回句柄。Adds an entity and synchronously returns its handle. */
   add(options: EntityOptions): Entity {
     const id = options.id ?? this.createEntityId()
     if (this.entities.has(id)) {
@@ -104,26 +110,73 @@ export class EntityManager {
     return entity
   }
 
+  /**
+   * 按 id 或实体句柄移除实体。
+   * 传入句柄时会校验所属集合与对象身份，防止跨集合或旧句柄误删新对象。
+   *
+   * Removes an entity by id or handle. Validates ownership and identity when
+   * given a handle so stale or foreign handles never remove a replacement.
+   */
   remove(target: string | Entity): boolean {
-    const entity = typeof target === 'string' ? this.entities.get(target) : target
-    if (!entity || !this.entities.has(entity.id)) return false
-    entity.remove()
-    return true
+    if (typeof target === 'string') {
+      const entity = this.entities.get(target)
+      if (!entity) return false
+      return entity.remove()
+    }
+    const existing = this.entities.get(target.id)
+    if (!existing || existing !== target) return false
+    return existing.remove()
   }
 
+  /** 按 id 获取实体；不存在时返回 `null`。Gets an entity by id, or `null` if absent. */
+  get(id: string): Entity | null {
+    return this.entities.get(id) ?? null
+  }
+
+  /** 判断集合是否包含指定 id 的实体。Returns whether an entity with the given id exists. */
+  has(id: string): boolean {
+    return this.entities.has(id)
+  }
+
+  /** 返回当前实体的有序快照数组。Returns an ordered snapshot array of current entities. */
+  list(): Entity[] {
+    return Array.from(this.entities.values())
+  }
+
+  /** 按顺序迭代当前实体快照。Iterates over an ordered snapshot of current entities. */
+  [Symbol.iterator](): IterableIterator<Entity> {
+    return this.list()[Symbol.iterator]()
+  }
+
+  /**
+   * 按 id 获取实体；不存在时返回 `undefined`（兼容别名，推荐使用 {@link get}）。
+   *
+   * Legacy alias for {@link get} returning `undefined` when absent.
+   */
   getById(id: string): Entity | undefined {
     return this.entities.get(id)
   }
 
+  /**
+   * 判断集合是否包含指定 id 的实体（兼容别名，推荐使用 {@link has}）。
+   *
+   * Legacy alias for {@link has}.
+   */
   contains(id: string): boolean {
     return this.entities.has(id)
   }
 
+  /**
+   * 当前实体列表快照（兼容别名，推荐使用 {@link list}）。
+   *
+   * Legacy alias for {@link list}.
+   */
   get values(): readonly Entity[] {
     return Array.from(this.entities.values())
   }
 
-  removeAll() {
+  /** 移除集合内全部实体。Removes all entities from the collection. */
+  removeAll(): void {
     Array.from(this.entities.values()).forEach((entity) => entity.remove())
   }
 
@@ -143,7 +196,7 @@ export class EntityManager {
   }
 
   private removeEntity(entity: Entity) {
-    if (!this.entities.has(entity.id)) return
+    if (this.entities.get(entity.id) !== entity) return
     this.entities.delete(entity.id)
     this.entitiesRoot.remove(entity.object3D)
   }

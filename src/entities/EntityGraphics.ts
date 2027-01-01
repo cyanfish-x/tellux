@@ -2,6 +2,8 @@ import type { ColorInput } from '../types'
 import type { PointGraphic } from './PointGraphic'
 import type { PolylineGraphic } from './PolylineGraphic'
 import type { PolygonGraphic } from './PolygonGraphic'
+import type { GroundPolylineGraphic } from './GroundPolylineGraphic'
+import type { GroundPolygonGraphic } from './GroundPolygonGraphic'
 import type { SymbolGraphic } from './SymbolGraphic'
 
 /**
@@ -56,12 +58,12 @@ export class PointGraphics {
 }
 
 /**
- * 折线图形运行时句柄。
+ * 折线图形运行时句柄（同时覆盖普通折线与贴地折线）。
  *
- * Runtime handle for polyline graphics.
+ * Runtime handle for polyline graphics (covers both floating and ground-clamped polylines).
  */
 export class PolylineGraphics {
-  constructor(private readonly graphic: PolylineGraphic) {}
+  constructor(private readonly graphic: PolylineGraphic | GroundPolylineGraphic) {}
 
   get color() {
     return this.graphic.color
@@ -89,12 +91,12 @@ export class PolylineGraphics {
 }
 
 /**
- * 多边形图形运行时句柄。
+ * 多边形图形运行时句柄（同时覆盖普通多边形与贴地多边形）。
  *
- * Runtime handle for polygon graphics.
+ * Runtime handle for polygon graphics (covers both floating and ground-clamped polygons).
  */
 export class PolygonGraphics {
-  constructor(private readonly graphic: PolygonGraphic) {}
+  constructor(private readonly graphic: PolygonGraphic | GroundPolygonGraphic) {}
 
   get color() {
     return this.graphic.color
@@ -110,7 +112,7 @@ export class PolygonGraphics {
    */
   get outline() {
     const graphic = this.graphic
-    if (!graphic.hasOutline) return undefined
+    if (!('hasOutline' in graphic) || !graphic.hasOutline) return undefined
     return {
       /** 描边颜色。Outline color. */
       get color() { return graphic.outlineColor },

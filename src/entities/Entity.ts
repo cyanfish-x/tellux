@@ -246,11 +246,17 @@ export class Entity {
     return this.root
   }
 
+  /** 实体是否已被移除。Whether this entity has been removed. */
+  get removed(): boolean {
+    return this.isRemoved
+  }
+
   get show() {
     return this.currentShow
   }
 
   set show(value: boolean) {
+    if (this.isRemoved) return
     this.currentShow = value
     this.root.visible = value
     if (this.groundGroup) this.groundGroup.visible = value
@@ -261,6 +267,7 @@ export class Entity {
   }
 
   set position(value: LonLatHeightLike | undefined) {
+    if (this.isRemoved) return
     this.currentPosition = value
     if (value && (this.pointGraphic || this.symbolGraphic)) {
       const target = new THREE.Vector3()
@@ -275,14 +282,16 @@ export class Entity {
     return this.pointGraphic ? new PointGraphics(this.pointGraphic) : null
   }
 
-  /** 折线图形句柄；未挂载时为 `null`。Polyline graphics handle, or `null`. */
+  /** 折线图形句柄（含贴地折线）；未挂载时为 `null`。Polyline graphics handle (including ground-clamped), or `null`. */
   get polyline() {
-    return this.polylineGraphic ? new PolylineGraphics(this.polylineGraphic) : null
+    const graphic = this.polylineGraphic ?? this.groundPolylineGraphic
+    return graphic ? new PolylineGraphics(graphic) : null
   }
 
-  /** 多边形图形句柄；未挂载时为 `null`。Polygon graphics handle, or `null`. */
+  /** 多边形图形句柄（含贴地多边形）；未挂载时为 `null`。Polygon graphics handle (including ground-clamped), or `null`. */
   get polygon() {
-    return this.polygonGraphic ? new PolygonGraphics(this.polygonGraphic) : null
+    const graphic = this.polygonGraphic ?? this.groundPolygonGraphic
+    return graphic ? new PolygonGraphics(graphic) : null
   }
 
   /** Symbol 图形句柄；未挂载时为 `null`。Symbol graphics handle, or `null`. */
@@ -308,8 +317,14 @@ export class Entity {
     this.groundPolygonGraphic?.refreshColors()
   }
 
-  remove() {
-    if (this.isRemoved) return
+  /**
+   * 从所属集合移除该实体并释放图形资源。首次移除返回 `true`，重复或失效返回 `false`。
+   *
+   * Removes this entity from its collection and disposes graphics. Returns
+   * `true` on first removal and `false` thereafter.
+   */
+  remove(): boolean {
+    if (this.isRemoved) return false
     this.isRemoved = true
     this.pointGraphic?.dispose()
     this.polylineGraphic?.dispose()
@@ -321,5 +336,6 @@ export class Entity {
       this.groundClampRoot.remove(this.groundGroup)
     }
     this.context.removeEntity(this)
+    return true
   }
 }

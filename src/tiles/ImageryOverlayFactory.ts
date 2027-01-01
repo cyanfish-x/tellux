@@ -10,7 +10,11 @@ import {
   type ImageOverlay,
   XYZTilesOverlay
 } from '3d-tiles-renderer/plugins'
-import type { ImageryLayer } from '../LayerManager'
+import {
+  rejectImageryLayerReady,
+  resolveImageryLayerReady,
+  type ImageryLayer
+} from '../LayerManager'
 import type {
   GeoJSONGetStyleCallback,
   GeoJSONImagerySourceOptions,
@@ -90,6 +94,7 @@ type GeoJSONOverlayOptions = {
 
 type FetchableImageSource = {
   fetchData(url: string, options?: RequestInit): Promise<Response>
+  init?: () => Promise<void>
 }
 
 type GeoJSONOverlayInstance = ImageOverlay & {
@@ -177,9 +182,9 @@ export class ImageryOverlayFactory {
     const activeLayers = new Map<string, ImageryLayer>()
 
     layers.forEach((layer) => {
-      if (!layer.isVisible()) return
+      if (!layer.isVisible() || layer.status === 'error') return
 
-      const overlay = this.createOverlay(layer.source, layer.getStyle())
+      const overlay = this.createOverlay(layer.source, layer.getStyle(), layer)
       if (overlay) {
         this.applyLayerStyleToOverlay(layer, overlay)
         overlays.set(layer.id, overlay)
@@ -191,7 +196,11 @@ export class ImageryOverlayFactory {
     return { plugin, overlays, layers: activeLayers }
   }
 
-  createOverlay(source: ImageryLayerSourceOptions, style: ImageryLayerStyleOptions = {}): ImageOverlay | null {
+  createOverlay(
+    source: ImageryLayerSourceOptions,
+    style: ImageryLayerStyleOptions = {},
+    layer?: ImageryLayer
+  ): ImageOverlay | null {
     let overlay: ImageOverlay
 
     switch (source.type) {
@@ -208,7 +217,7 @@ export class ImageryOverlayFactory {
         })
         break
       case 'geojson':
-        overlay = this.createGeoJSONOverlay(source, style)
+        overlay = this.createGeoJSONOverlay(source, style, layer)
         break
       case 'mvt':
         overlay = this.createMVTOverlay(source, style)
@@ -256,7 +265,11 @@ export class ImageryOverlayFactory {
     return overlay
   }
 
-  private createGeoJSONOverlay(resource: GeoJSONImagerySourceOptions, style: ImageryLayerStyleOptions = {}) {
+  private createGeoJSONOverlay(
+    resource: GeoJSONImagerySourceOptions,
+    style: ImageryLayerStyleOptions = {},
+    layer?: ImageryLayer
+  ) {
     const overlay = new TelluxGeoJSONOverlay({
       geojson: resource.geojson,
       url: resource.url ? this.normalizeResourceUrl(resource.url) : undefined,
@@ -285,6 +298,35 @@ export class ImageryOverlayFactory {
       overlay.fetch = fetchGeoJSON
       if (overlay.imageSource) {
         overlay.imageSource.fetchData = fetchGeoJSON
+      }
+    }
+
+    if (layer && !resource.geojson && resource.url && overlay.imageSource) {
+      const imageSource = overlay.imageSource
+      const originalFetchData = imageSource.fetchData.bind(imageSource)
+      imageSource.fetchData = async (url: string, options?: RequestInit) => {
+        const response = await originalFetchData(url, options)
+        if (!response.ok) {
+          throw new Error(`GeoJSONOverlay: Failed to fetch GeoJSON (HTTP ${response.status}).`)
+        }
+        return response
+      }
+
+      if (typeof imageSource.init === 'function') {
+        const originalInit = imageSource.init.bind(imageSource)
+        imageSource.init = async () => {
+          try {
+            await originalInit()
+            if (!layer.removed) {
+              resolveImageryLayerReady(layer)
+            }
+          } catch (error) {
+            if (!layer.removed) {
+              rejectImageryLayerReady(layer, error)
+            }
+            throw error
+          }
+        }
       }
     }
 

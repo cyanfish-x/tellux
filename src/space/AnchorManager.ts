@@ -49,7 +49,7 @@ export interface AnchorManagerAddOptions {
  * Manages the lifecycle, unique IDs, root scene group, and shared
  * local-lighting registration for all `Anchor` instances.
  */
-export class AnchorManager {
+export class AnchorManager implements Iterable<Anchor> {
   readonly anchorsRoot: Group
   readonly ellipsoid: Ellipsoid
   readonly localLightingRegistry: LocalLightingRegistry
@@ -62,6 +62,11 @@ export class AnchorManager {
     this.localLightingRegistry = options.localLightingRegistry ?? new LocalLightingRegistry()
     this.anchorsRoot = options.anchorsRoot ?? new Group()
     this.anchorsRoot.name = 'tellux-anchors-root'
+  }
+
+  /** 当前锚点数量。Current number of anchors. */
+  get size(): number {
+    return this.anchors.size
   }
 
   /**
@@ -109,12 +114,26 @@ export class AnchorManager {
   }
 
   /**
+   * 判断集合是否包含指定 ID 的锚点。
+   *
+   * Returns whether an anchor with the given ID exists.
+   */
+  has(id: string): boolean {
+    return this.anchors.has(id)
+  }
+
+  /**
    * 返回当前所有已登记锚点的快照列表。
    *
    * Returns a snapshot array of all currently registered anchors.
    */
   list(): Anchor[] {
     return Array.from(this.anchors.values())
+  }
+
+  /** 按顺序迭代当前锚点快照。Iterates over an ordered snapshot of current anchors. */
+  [Symbol.iterator](): IterableIterator<Anchor> {
+    return this.list()[Symbol.iterator]()
   }
 
   /**
@@ -140,17 +159,27 @@ export class AnchorManager {
   }
 
   /**
+   * 移除管理器内的全部锚点并恢复所有绑定对象的原始 `layers.mask` 与监听器。
+   *
+   * Removes all managed anchors, restoring original `layers.mask` values and
+   * removing listeners from all bound objects.
+   */
+  removeAll(): void {
+    const allAnchors = Array.from(this.anchors.values())
+    for (const anchor of allAnchors) {
+      anchor.remove()
+    }
+    this.anchors.clear()
+  }
+
+  /**
    * 销毁管理器内的全部锚点并恢复所有绑定对象的原始 `layers.mask` 与监听器。
    *
    * Disposes all managed anchors, restoring original `layers.mask` values and
    * removing listeners from all bound objects.
    */
   dispose(): void {
-    const allAnchors = Array.from(this.anchors.values())
-    for (const anchor of allAnchors) {
-      anchor.remove()
-    }
-    this.anchors.clear()
+    this.removeAll()
   }
 
   private generateId(): string {
