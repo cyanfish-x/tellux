@@ -166,10 +166,18 @@ function loadPointCloudTileset() {
   if (assetId === MELBOURNE_POINT_CLOUD_ASSET_ID) {
     flyToMelbourne()
   } else {
-    viewer.camera.flyTo(activeLayer, {
-      heading: 30,
-      pitch: -30,
-    })
+    const targetLayer = activeLayer
+    void targetLayer.ready
+      .then(() => {
+        if (activeLayer !== targetLayer) return
+        return viewer.camera.flyTo(targetLayer, {
+          heading: 30,
+          pitch: -30,
+        })
+      })
+      .catch(() => {
+        // 加载失败已通过图层错误事件提示，此处避免未捕获 rejection。
+      })
   }
 
   setStatus(

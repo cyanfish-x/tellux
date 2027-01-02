@@ -162,12 +162,17 @@ function activateLayer(layer: TilesetLayer, description: string) {
   syncLayerVisibility(panel)
 
   if (panel.controls.options.flyTo) {
-
-    viewer.camera.flyTo(layer, {
-      heading: 30,
-      pitch: -30,
-    })
-
+    void layer.ready
+      .then(() => {
+        if (activeLayer !== layer) return
+        return viewer.camera.flyTo(layer, {
+          heading: 30,
+          pitch: -30,
+        })
+      })
+      .catch(() => {
+        // 加载失败已通过图层状态提示，此处避免未捕获 rejection。
+      })
   }
 
   setStatus(

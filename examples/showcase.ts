@@ -127,7 +127,7 @@ export function mountGallery(): void {
   const searchInput = document.querySelector<HTMLInputElement>("[data-gallery-search]")
   const tagsBar = document.querySelector<HTMLElement>("[data-gallery-tags]")
   const countLabel = document.querySelector<HTMLElement>("[data-gallery-count]")
-  const emptyResult = document.querySelector<HTMLElement>("[data-gallery-empty]")
+  const emptyResult = document.querySelector<HTMLElement>("[data-gallery-empty-result]")
   const emptyAll = document.querySelector<HTMLElement>("[data-gallery-empty-all]")
   if (!root || !grid) return
 

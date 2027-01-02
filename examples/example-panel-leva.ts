@@ -79,7 +79,7 @@ export function createTelluxPanel<T extends Schema>(
   }
 
   const setStatus = (message: string) => {
-    if (!options.statusPath) return
+    if (disposed || !gui || !options.statusPath) return
     setControlValue(controls, options.statusPath, message)
   }
 
@@ -198,7 +198,10 @@ function setControlValue(
   const keys = path.split(".")
   let cursor = controls
   for (let index = 0; index < keys.length - 1; index++) {
-    cursor = cursor[keys[index]!] as Record<string, unknown>
+    const next = cursor?.[keys[index]!]
+    if (!next || typeof next !== "object") return
+    cursor = next as Record<string, unknown>
   }
+  if (!cursor || typeof cursor !== "object") return
   cursor[keys[keys.length - 1]!] = value
 }

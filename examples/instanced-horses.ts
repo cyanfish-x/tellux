@@ -166,6 +166,9 @@ async function createHorseHerd() {
       }
     )
   } catch (error) {
+    if ((error as { name?: string } | null)?.name === "AbortError") {
+      return
+    }
     console.error(
       "Failed to sample terrain height for instanced horses.",
       error

@@ -44,6 +44,29 @@ export default ({ command }: ConfigEnv) => defineConfig({
   ignoreDeadLinks: [
     (url: string) => /(?:^|\/)\.\.\/\.\.\//.test(url)
   ],
+  // 为正文里指向示例站（../../xxx.html 等）的跨站链接统一注入 target="_self"，
+  // 避免被 VitePress 客户端路由当作内部页面拦截而渲染 404（与 logoLink/nav 同理）。
+  markdown: {
+    config(md) {
+      const defaultRender =
+        md.renderer.rules.link_open ??
+        ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
+      md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+        const token = tokens[idx]
+        const href = token?.attrGet('href') ?? ''
+        if (
+          command !== 'serve' &&
+          /^(?:\.\/)?\.\.\/\.\.\/(?!\.\.\/)/.test(href) &&
+          /\.html(?:[?#]|$)/.test(href) &&
+          !token?.attrGet('target')
+        ) {
+          token?.attrSet('target', '_self')
+          token?.attrSet('rel', 'noopener')
+        }
+        return defaultRender(tokens, idx, options, env, self)
+      }
+    }
+  },
   // 主题 token 在仓库根 theme/，开发服务器需要放行 docs/ 以外的文件。
   vite: {
     server: {

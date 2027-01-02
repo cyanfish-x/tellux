@@ -192,6 +192,9 @@ async function createHorseHerd() {
       }
     )
   } catch (error) {
+    if ((error as { name?: string } | null)?.name === "AbortError") {
+      return
+    }
     console.error("Failed to sample mixed terrain and 3D Tiles height.", error)
     setStatus(t({ zh: "混合高度采样失败，请检查 3D Tiles 和地形数据源是否可访问。", en: "Mixed height sampling failed." }))
     setActionsDisabled(false)
