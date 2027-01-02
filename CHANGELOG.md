@@ -11,6 +11,7 @@
 - *(tiles)* 天地图地形合成根 tileset 的 `asset.version` 由 `1.1` 改为 `1.0`，与实际的 region/refine 结构一致（#20）
 
 ### 代码重构
+- *(deps)* 收口 `peerDependencies` 为仅 `three`（`^0.184.0`），将 `3d-tiles-renderer`、`@takram/*`、`postprocessing` 迁入 `dependencies`（保持 Rollup external 不内联打包），并升级 `postprocessing` 至 `^6.39.7`、`three-mesh-bvh` 至 `^0.10.1`、`@mapbox/tiny-sdf` 至 `^2.3.0`；移除冗余的 `@mapbox/vector-tile` / `pbf` 可选 peer 声明
 - *(deps)* `3d-tiles-renderer` peer/dev 依赖由 `^0.4.27` 升级到 `^0.5.5`（使用 0.5 的 `downloadQueue.maxJobsPerOrigin`，不再兼容 0.4）（#20）
 
 ## [0.4.1] - 2026-12-08

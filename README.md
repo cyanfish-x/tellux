@@ -20,17 +20,13 @@ Tellux 是面向 Web 的开源三维地球引擎，用于在浏览器中快速�
 
 ### 安装
 
-Tellux 是 ESM 包。使用 Vite、Webpack、Rollup 等模块打包器时，需要同时安装 Tellux 及其 peer 依赖：
+Tellux 是 ESM 包。使用 Vite、Webpack、Rollup 等模块打包器时，只需安装 Tellux 与 `three`（唯一 peer 依赖，当前兼容 `^0.184.0`）：
 
 ```bash
-npm install tellux three 3d-tiles-renderer @takram/three-geospatial @takram/three-geospatial-effects @takram/three-atmosphere @takram/three-clouds postprocessing
+npm install tellux three@^0.184.0
 ```
 
-使用 MVT 矢量瓦片时，再安装可选依赖：
-
-```bash
-npm install @mapbox/vector-tile pbf
-```
+`3d-tiles-renderer`、`@takram/*`、`postprocessing` 等底层渲染依赖已作为 `dependencies` 随 Tellux 自动安装，并与宿主的 `three` 共享同一实例。
 
 ### 最小示例
 

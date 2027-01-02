@@ -24,14 +24,10 @@ Tellux 是一个基于 Three.js 的 ESM TypeScript 库，用于在网页里构�
 
 ### 1. 安装与导入
 
-Tellux 的 `three`、`3d-tiles-renderer` 和 `@takram/*` 是 peer dependency，应用侧必须显式安装：
+`three` 是 Tellux 唯一的 peer dependency（当前兼容 `^0.184.0`），其余核心渲染依赖（`3d-tiles-renderer`、`@takram/*`、`postprocessing` 等）随 `tellux` 自动安装：
 
 ```bash
-npm install tellux three 3d-tiles-renderer postprocessing \
-  @takram/three-geospatial @takram/three-geospatial-effects \
-  @takram/three-atmosphere @takram/three-clouds
-# 用 MVT 矢量瓦片时再加（可选）：
-npm install @mapbox/vector-tile pbf
+npm install tellux three@^0.184.0
 ```
 
 导入入口共三个：

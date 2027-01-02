@@ -20,17 +20,13 @@ It builds on Three.js rendering and the broader open-source ecosystem, integrati
 
 ### Install
 
-Tellux is an ESM package. When using a module bundler such as Vite, Webpack, or Rollup, install Tellux and its peer dependencies:
+Tellux is an ESM package. When using a module bundler such as Vite, Webpack, or Rollup, install Tellux together with `three` (the only peer dependency, currently `^0.184.0`):
 
 ```bash
-npm install tellux three 3d-tiles-renderer @takram/three-geospatial @takram/three-geospatial-effects @takram/three-atmosphere @takram/three-clouds postprocessing
+npm install tellux three@^0.184.0
 ```
 
-Install optional dependencies when using MVT vector tiles:
-
-```bash
-npm install @mapbox/vector-tile pbf
-```
+Core rendering dependencies (`3d-tiles-renderer`, `@takram/*`, `postprocessing`) are managed as Tellux `dependencies` and automatically share the host `three` instance.
 
 ### Minimal example
 

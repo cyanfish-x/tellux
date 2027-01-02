@@ -7,10 +7,10 @@ Tellux 是面向 Web 的开源三维地球引擎，公开包名为 `tellux`。�
 ## 安装
 
 ```bash
-npm install tellux three 3d-tiles-renderer @takram/three-geospatial @takram/three-geospatial-effects @takram/three-atmosphere @takram/three-clouds postprocessing
+npm install tellux three@^0.184.0
 ```
 
-`three`、`3d-tiles-renderer` 和 Takram 相关包是 Tellux 的 peer dependency。应用侧需要显式安装，便于你控制版本和打包策略。使用 MVT 矢量瓦片时再安装可选依赖 `@mapbox/vector-tile` 与 `pbf`。
+`three` 是 Tellux 唯一的 peer dependency，用于保证宿主应用与引擎共享同一份 Three.js 实例与类型。`3d-tiles-renderer`、`@takram/*`、`postprocessing` 以及 MVT 解析依赖由 Tellux 自身依赖树自动安装并管理，无需在应用侧手动安装。
 
 ## 创建 Viewer
 
