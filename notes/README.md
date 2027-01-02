@@ -43,7 +43,7 @@
 | 按已选算法追查联合积分／覆盖域证据 | [A1 历史研究](research/A1联合介质积分验证.md)、[A3 覆盖域研究](research/A3低分辨率介质有效域验证.md) | 原始数值与性能边界保留，按需复用；旧记录中的后续计划不再作为当前任务 |
 | 修改点云颜色或局部灯光 | [点云显示色 ADR](decisions/0002-display-referred-point-cloud-colors.md)、[局部与地球光照 ADR](decisions/0004-local-vs-globe-lighting.md) | 结合对应坑点、当前材质与输出链核验 |
 | 修改高亮 | [高亮指南](../docs/guide/highlight.md) | 只有追查后端选择理由时读 [0.2 高亮背景](archive/highlight统一高亮方案.md) |
-| 修改主页、文档站或 Sandcastle | [examples 架构](architecture/examples文档与Sandcastle架构.md) | 社区案例布局理由见 [gallery ADR](decisions/0001-community-showcase-gallery-page.md) |
+| 修改主页、文档站或 Sandcastle | [examples 架构](architecture/examples文档与Sandcastle架构.md) | 社区案例布局理由见 [gallery ADR](decisions/0001-community-showcase-gallery-page.md)；发版前 E2E 验收与已知障碍见 [三站 E2E 验收与障碍台账](engineering/三站E2E验收与障碍台账.md) |
 | 调整 external、peer 或发布面 | [打包策略](decisions/前置依赖打包策略备忘.md) | 核对 `package.json`、`vite.config.ts` 与打包检查，勿复用旧体积测量 |
 | 评估上游能力或升级依赖 | 下方依赖调研入口 | 核对锁定版本与实际使用的子入口后，再读相关上游源码 |
 
